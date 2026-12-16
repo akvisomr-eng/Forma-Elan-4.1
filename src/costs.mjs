@@ -22,7 +22,8 @@ function qty(v) {
 function round(n, d) {
   return money(Number((n + d / 2n) / d));
 }
-export function ledger(events) {
+// Only enforce new purchasing caps on append: old documents remain replayable.
+export function ledger(events, { validateAppend = false } = {}) {
   const vendors = new Map(),
     requests = new Map(),
     orders = new Map();
@@ -35,7 +36,8 @@ export function ledger(events) {
     actual = 0,
     inventory = 0,
     payable = 0;
-  for (const raw of events) {
+  for (const [index, raw] of events.entries()) {
+    const enforce = validateAppend && index === events.length - 1;
     let e = raw;
     if (raw.type === "delivery") {
       const order = orders.get(raw.po);
@@ -97,6 +99,12 @@ export function ledger(events) {
       check(money(price) > 0, "Harga PO wajib positif");
       const total = round(BigInt(request.ordered) * BigInt(price), 1000n);
       check(total > 0);
+      const line = lines.get(request.id);
+      line.committed = money(line.committed + total);
+      check(
+        !enforce || line.committed <= line.limit,
+        "Total PO melampaui plafon material. Ajukan tambahan nilai.",
+      );
       request.po = doc;
       orders.set(doc, {
         ...request,
@@ -128,6 +136,10 @@ export function ledger(events) {
         ...e,
         need: Number(need) / 1e6,
         amount,
+        limit: amount,
+        committed: 0,
+        reserved: 0,
+        extraQty: 0,
         stock: 0,
         value: 0,
         actual: 0,
@@ -137,10 +149,29 @@ export function ledger(events) {
     }
     const l = lines.get(id);
     check(approved && l, "Sahkan RAB dan pilih komponen");
+    if (type === "extension") {
+      check(l.category === "Material", "Tambahan hanya untuk material");
+      text(e.reason);
+      const increment = e.quantity === 0 ? 0 : Number(qty(e.quantity));
+      check(
+        money(e.amount) > 0 || increment > 0,
+        "Isi tambahan volume atau nilai",
+      );
+      l.limit = money(l.limit + e.amount);
+      l.extraQty = money(l.extraQty + increment);
+      continue;
+    }
     const q = qty(e.quantity),
       material = l.category === "Material";
     if (type === "requisition") {
       check(material, "PR hanya untuk material");
+      l.reserved = money(l.reserved + Number(q));
+      check(
+        !enforce ||
+          BigInt(l.reserved - l.extraQty) * 1000n <=
+            qty(l.volume) * qty(l.factor),
+        "Total PR melampaui kebutuhan material. Ajukan tambahan volume.",
+      );
       requests.set(doc, {
         pr: doc,
         id,
@@ -174,6 +205,11 @@ export function ledger(events) {
         order.invoiced = cumulative;
       }
       bills.set(doc, { doc, id, party: e.party, amount, remaining: amount });
+      // Legacy direct receipts have no PR/PO. Deliveries already count at order time.
+      if (raw.type === "receive") {
+        l.reserved = money(l.reserved + Number(q));
+        l.committed = money(l.committed + amount);
+      }
       payable = money(payable + amount);
       if (material) {
         debit = "1300 Persediaan";

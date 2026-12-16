@@ -23,6 +23,7 @@ export async function costs(sql, request, user, json) {
       const role = new Map([
         ["plan", "estimator"],
         ["approve", "manager"],
+        ["extension", "manager"],
         ["supplier", "procurement"],
         ["requisition", "warehouse"],
         ["purchase", "procurement"],
@@ -38,7 +39,7 @@ export async function costs(sql, request, user, json) {
         return json({ error: "Peran tidak sesuai" }, 403);
       events.push(event);
       try {
-        ledger(events);
+        ledger(events, { validateAppend: true });
       } catch (err) {
         return json({ error: err.message }, 400);
       }

@@ -70,7 +70,8 @@ function form(type, title, fields) {
     if (Array.isArray(opts)) opts.forEach((v) => add(input, "option", v));
     else if (opts) {
       input.type = "number";
-      input.min = input.step = opts;
+      input.step = opts;
+      input.min = type === "extension" ? 0 : opts;
     }
   }
   const button = add(
@@ -97,7 +98,10 @@ function form(type, title, fields) {
             actor: "Lokal",
           },
         ];
-        ledger(next.map((r) => r.payload));
+        ledger(
+          next.map((r) => r.payload),
+          { validateAppend: true },
+        );
         localStorage.setItem("fe41-demo", JSON.stringify(next));
         rows = next;
       }
@@ -150,6 +154,7 @@ function render() {
     "Neraca saldo",
     "Pengadaan",
     "Pemasok",
+    "Kontrol anggaran",
   ].forEach((label, i) => {
     const b = add($("nav"), "button", label);
     if (i === tab) b.className = "active";
@@ -173,11 +178,12 @@ function render() {
       "WBS / pekerjaan|Kode|Komponen|Jenis|Volume|Koef.|Kebutuhan|Harga|RAB|Aktual|Sisa",
       "Kode|Material|Rencana|Dipakai|Stok|Nilai stok",
       "Bukti|Kode|Debit|Kredit|Nilai per sisi",
-      "Waktu|Pelaksana|Bukti|Kegiatan|Kode|Mitra|Jumlah|Harga|Tagihan|Metode|Dibayar|Referensi",
+      "Waktu|Pelaksana|Bukti|Kegiatan|Kode|Mitra|Jumlah|Harga|Tagihan|Metode|Dibayar|Referensi|Tambahan plafon|Alasan",
       "Bukti|Mitra|Kode|Tagihan|Terbayar|Sisa|Status",
       "Akun|Mutasi debit|Mutasi kredit|Saldo debit|Saldo kredit",
       "PR|Kode|Material|Diminta|PO|Pemasok|Harga|Nilai PO|Diterima|Sisa|Status",
       "Kode pemasok|Nama|Kontak",
+      "Kode|Material|Volume awal|Tambahan|Dipesan / diminta|Sisa volume|RAB awal|Plafon|Komitmen|Sisa plafon",
     ]
       .at(tab)
       .split("|"),
@@ -229,6 +235,8 @@ function render() {
         p.method,
         p.type === "payment" ? rp(p.amount) : "",
         p.po ?? p.pr ?? p.vendor,
+        p.type === "extension" ? rp(p.amount) : "",
+        p.reason,
       ]),
     );
   if (tab === 5) {
@@ -286,6 +294,44 @@ function render() {
   const price = ["price", "Harga satuan (Rp)", 1],
     qty = ["quantity", "Jumlah", 0.001],
     party = ["party", "Pemasok / penerima"];
+  if (tab === 8) {
+    for (const l of lines.filter((l) => l.category === "Material")) {
+      const remaining = Number(
+        (l.need + (l.extraQty - l.reserved) / 1000).toFixed(6),
+      );
+      row([
+        l.id,
+        l.name,
+        l.need + " " + l.unit,
+        l.extraQty / 1000,
+        l.reserved / 1000,
+        remaining,
+        rp(l.amount),
+        rp(l.limit),
+        rp(l.committed),
+        rp(l.limit - l.committed),
+      ]);
+      if (remaining < 0 || l.committed > l.limit)
+        table.lastChild.style.color = "#a02715";
+    }
+    add(
+      $("section"),
+      "p",
+      "PR mencadangkan volume, PO mencadangkan nilai. Penerimaan langsung lama ikut dihitung. Tambahan plafon tidak mengubah RAB awal atau jurnal.",
+    );
+    if (approved && mat.length)
+      form(
+        "extension",
+        "Otorisasi tambahan · Manajer / Owner (isi 0 jika tetap)",
+        [
+          ["id", "Kode material", mat],
+          ["quantity", "Tambahan volume", 0.001],
+          ["amount", "Tambahan Rp", 1],
+          ["reason", "Alasan persetujuan"],
+        ],
+      );
+    return;
+  }
   if (tab === 7) {
     suppliers.forEach((v) => row([v.code, v.party, v.contact]));
     form("supplier", "Daftarkan pemasok proyek", [

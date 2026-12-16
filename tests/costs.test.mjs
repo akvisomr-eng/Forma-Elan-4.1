@@ -149,3 +149,39 @@ test("reject duplicate ordering, overdelivery and invalid PR references", () => 
   ])
     assert.throws(() => ledger([...procurement, event]));
 });
+const append = (...events) => ledger(events, { validateAppend: true });
+const extra = {
+  type: "extension",
+  doc: "EX1",
+  id: "M",
+  amount: 40002,
+  quantity: 1,
+  reason: "Perubahan volume",
+};
+const more = { ...pr, doc: "PR2", quantity: 4 };
+const order2 = { ...po, doc: "PO2", pr: "PR2", price: 60000 };
+test("PR and PO caps accumulate independently, without counting deliveries twice", () => {
+  assert.throws(() => append(...procurement, more), /Total PR/);
+  assert.throws(
+    () => append(...procurement, { ...extra, amount: 0 }, more, order2),
+    /Total PO/,
+  );
+  const s = append(...procurement, incoming, extra, more, order2);
+  assert.equal(s.lines[0].committed, 340002);
+  assert.equal(s.lines[0].reserved, 6000);
+  assert.equal(s.budget, 600000);
+  assert.equal(s.journal.length, 1);
+});
+test("legacy receipts reserve capacity and over-cap history remains readable", () => {
+  assert.throws(() => append(...base, buy, more), /Total PR/);
+  assert.equal(ledger([...base, buy, more]).lines[0].reserved, 6000);
+});
+test("extension needs reason, positive change and material", () => {
+  for (const patch of [
+    { reason: " " },
+    { id: "U" },
+    { amount: -1 },
+    { quantity: 0, amount: 0 },
+  ])
+    assert.throws(() => append(...base, { ...extra, ...patch }));
+});
