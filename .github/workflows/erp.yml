@@ -13,8 +13,8 @@ jobs:
         ports: ['55439:5432']
         options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: npm ci --prefix backend --ignore-scripts
@@ -23,6 +23,7 @@ jobs:
       - run: docker build -t forma-erp:test .
       - name: Test packaged server locally without production secrets
         run: |
+          trap "docker logs erp" ERR
           docker run -d --name erp -p 127.0.0.1:8080:8080 -e NODE_ENV=test forma-erp:test
-          curl --retry 8 --retry-connrefused --fail http://127.0.0.1:8080/health
+          curl --retry 8 --retry-all-errors --retry-delay 1 --fail http://127.0.0.1:8080/health
           FORMA_API_URL=http://127.0.0.1:8080 node --test tests/*.test.mjs
