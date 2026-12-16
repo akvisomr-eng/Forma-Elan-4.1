@@ -107,8 +107,18 @@ function form(type, title, fields) {
   };
 }
 function render() {
-  const { lines, journal, approved, budget, actual, inventory, payable } =
-    ledger(rows.map((r) => r.payload));
+  const {
+    bills,
+    balances,
+    totals,
+    lines,
+    journal,
+    approved,
+    budget,
+    actual,
+    inventory,
+    payable,
+  } = ledger(rows.map((r) => r.payload));
   for (const s of ["#stats", "nav", "section", "#actions", "output"])
     $(s).replaceChildren();
   if (!token) $("#mode").textContent = "Simulasi lokal · tersimpan di browser";
@@ -125,7 +135,14 @@ function render() {
     ["Utang", payable],
   ])
     add(add($("#stats"), "article", label), "strong", rp(n));
-  ["RAB & AHSP", "Persediaan", "Jurnal", "Riwayat"].forEach((label, i) => {
+  [
+    "RAB & AHSP",
+    "Persediaan",
+    "Jurnal",
+    "Riwayat",
+    "Utang & pembayaran",
+    "Neraca saldo",
+  ].forEach((label, i) => {
     const b = add($("nav"), "button", label);
     if (i === tab) b.className = "active";
     b.onclick = () => {
@@ -148,7 +165,9 @@ function render() {
       "WBS / pekerjaan|Kode|Komponen|Jenis|Volume|Koef.|Kebutuhan|Harga|RAB|Aktual|Sisa",
       "Kode|Material|Rencana|Dipakai|Stok|Nilai stok",
       "Bukti|Kode|Debit|Kredit|Nilai per sisi",
-      "Waktu|Pelaksana|Bukti|Kegiatan|Kode|Mitra|Jumlah|Harga",
+      "Waktu|Pelaksana|Bukti|Kegiatan|Kode|Mitra|Jumlah|Harga|Tagihan|Metode|Dibayar",
+      "Bukti|Mitra|Kode|Tagihan|Terbayar|Sisa|Status",
+      "Akun|Mutasi debit|Mutasi kredit|Saldo debit|Saldo kredit",
     ]
       .at(tab)
       .split("|"),
@@ -196,8 +215,63 @@ function render() {
         p.party,
         p.quantity,
         p.price,
+        p.invoice,
+        p.method,
+        p.type === "payment" ? rp(p.amount) : "",
       ]),
     );
+  if (tab === 5) {
+    for (const a of [...balances, totals])
+      row([
+        a.name,
+        rp(a.debit),
+        rp(a.credit),
+        rp(a.balanceDebit),
+        rp(a.balanceCredit),
+      ]);
+    add(
+      $("section"),
+      "p",
+      "Kumulatif proyek tanpa saldo awal. Mutasi kas dan bank bukan saldo rekening perusahaan.",
+    );
+    return;
+  }
+  if (tab === 4) {
+    for (const b of bills)
+      row([
+        b.doc,
+        b.party,
+        b.id,
+        rp(b.amount),
+        rp(b.amount - b.remaining),
+        rp(b.remaining),
+        b.remaining === 0
+          ? "Lunas"
+          : b.remaining === b.amount
+            ? "Belum dibayar"
+            : "Sebagian",
+      ]);
+    const open = bills.filter((b) => b.remaining > 0);
+    if (!open.length) {
+      add($("section"), "p", "Tidak ada tagihan terbuka.");
+      return;
+    }
+    form("payment", "Catat pembayaran yang sudah dilakukan (bukan transfer)", [
+      ["invoice", "Bukti tagihan", open.map((b) => b.doc)],
+      ["method", "Sumber", ["Bank", "Kas"]],
+      ["amount", "Nilai (Rp)", 1],
+    ]);
+    const f = $("#actions form");
+    const info = add(f, "strong");
+    const update = () => {
+      const b = open[f.elements.invoice.selectedIndex];
+      f.elements.amount.max = b.remaining;
+      info.textContent = b.party + " · Sisa " + rp(b.remaining);
+    };
+    f.elements.invoice.onchange = update;
+    update();
+    return;
+  }
   const price = ["price", "Harga satuan (Rp)", 1],
     qty = ["quantity", "Jumlah", 0.001],
     party = ["party", "Pemasok / penerima"];

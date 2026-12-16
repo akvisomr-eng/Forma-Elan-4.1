@@ -26,6 +26,7 @@ export async function costs(sql, request, user, json) {
         ["receive", "warehouse"],
         ["issue", "warehouse"],
         ["service", "finance"],
+        ["payment", "finance"],
       ]);
       if (m.role !== "owner" && role.get(event.type) !== m.role)
         return json({ error: "Peran tidak sesuai" }, 403);

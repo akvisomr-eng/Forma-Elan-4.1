@@ -53,3 +53,55 @@ test("reject duplicates, overdraft, wrong category, posting before approval and 
   ])
     assert.throws(() => ledger(events));
 });
+const pay = {
+  type: "payment",
+  doc: "PAY1",
+  invoice: "R",
+  amount: 40000,
+  method: "Bank",
+};
+test("partial payment and settlement do not duplicate cost", () => {
+  const partial = ledger([...base, buy, use, pay]);
+  assert.equal(partial.payable, 60000);
+  assert.equal(partial.bills[0].remaining, 60000);
+  const s = ledger([
+    ...base,
+    buy,
+    use,
+    pay,
+    { ...pay, doc: "PAY2", amount: 60000, method: "Kas" },
+  ]);
+  assert.equal(s.payable, 0);
+  assert.equal(s.inventory, 50000);
+  assert.equal(s.actual, 50000);
+  assert.equal(s.totals.debit, 250000);
+  assert.equal(s.totals.credit, s.totals.debit);
+  assert.equal(s.totals.balanceDebit, 100000);
+  assert.equal(s.totals.balanceCredit, 100000);
+});
+test("payments enforce invoice-level limits and unique proof", () => {
+  for (const patch of [
+    { amount: 0 },
+    { amount: 1.2 },
+    { amount: 60001 },
+    { invoice: "OK" },
+    { method: "Other" },
+    { doc: "PAY1" },
+  ])
+    assert.throws(() =>
+      ledger([...base, buy, pay, { ...pay, doc: "P2", ...patch }]),
+    );
+});
+test("service liability is separate from material bill", () => {
+  const s = ledger([
+    ...base,
+    buy,
+    { ...buy, id: "U", type: "service", doc: "S" },
+    { ...pay, invoice: "S" },
+  ]);
+  assert.deepEqual(
+    s.bills.map((b) => b.remaining),
+    [100000, 60000],
+  );
+  assert.equal(s.journal.at(-1).id, "U");
+});

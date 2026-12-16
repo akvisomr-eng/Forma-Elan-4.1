@@ -25,6 +25,7 @@ function round(n, d) {
 export function ledger(events) {
   const lines = new Map(),
     docs = new Set(),
+    bills = new Map(),
     journal = [];
   let approved = false,
     budget = 0,
@@ -39,6 +40,28 @@ export function ledger(events) {
     if (type === "approve") {
       check(!approved && lines.size, "RAB kosong atau sudah disahkan");
       approved = true;
+      continue;
+    }
+    if (type === "payment") {
+      const bill = bills.get(e.invoice);
+      check(bill, "Bukti tagihan tidak ditemukan");
+      const amount = money(e.amount);
+      check(
+        amount > 0 && amount <= bill.remaining,
+        "Pembayaran harus positif dan tidak melebihi sisa tagihan",
+      );
+      check(["Kas", "Bank"].includes(e.method), "Pilih kas atau bank");
+      bill.remaining -= amount;
+      payable -= amount;
+      journal.push({
+        doc,
+        id: bill.id,
+        invoice: bill.doc,
+        party: bill.party,
+        debit: "2100 Utang",
+        credit: e.method === "Kas" ? "1100 Kas" : "1110 Bank",
+        amount,
+      });
       continue;
     }
     text(id);
@@ -89,6 +112,7 @@ export function ledger(events) {
       );
       text(e.party);
       amount = round(q * BigInt(money(price)), 1000n);
+      bills.set(doc, { doc, id, party: e.party, amount, remaining: amount });
       payable = money(payable + amount);
       if (material) {
         debit = "1300 Persediaan";
@@ -105,7 +129,29 @@ export function ledger(events) {
     }
     journal.push({ doc, id, debit, credit, amount });
   }
+  const accounts = new Map();
+  for (const entry of journal) {
+    for (const side of ["debit", "credit"]) {
+      const name = entry[side];
+      const account = accounts.get(name) ?? { name, debit: 0, credit: 0 };
+      account[side] = money(account[side] + entry.amount);
+      accounts.set(name, account);
+    }
+  }
+  const balances = [...accounts.values()].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  for (const a of balances) {
+    a.balanceDebit = Math.max(0, a.debit - a.credit);
+    a.balanceCredit = Math.max(0, a.credit - a.debit);
+  }
+  const totals = { name: "Total" };
+  for (const key of ["debit", "credit", "balanceDebit", "balanceCredit"])
+    totals[key] = balances.reduce((n, a) => money(n + a[key]), 0);
   return {
+    bills: [...bills.values()],
+    balances,
+    totals,
     approved,
     budget,
     actual,
