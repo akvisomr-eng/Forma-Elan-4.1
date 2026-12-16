@@ -1,0 +1,240 @@
+import { ledger } from "./costs.mjs";
+const $ = (s) => document.querySelector(s),
+  rp = (n) => "Rp " + n.toLocaleString("id-ID");
+let rows = JSON.parse(localStorage.getItem("fe41-demo") || "[]"),
+  tab = 0,
+  token = "",
+  url = "";
+const error = (e) => ($("output").textContent = e.message);
+async function api(event) {
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    method: event ? "POST" : "GET",
+    body: event ? JSON.stringify({ version: rows.length, event }) : undefined,
+  });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error);
+  return data.rows;
+}
+$("#login").onsubmit = async (e) => {
+  e.preventDefault();
+  const { email, password, project } = Object.fromEntries(
+    new FormData(e.target),
+  );
+  e.target.reset();
+  try {
+    const config = await (await fetch("./auth-config")).json();
+    const res = await fetch(config.url + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { apikey: config.key, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) throw Error();
+    token = (await res.json()).access_token;
+    url = "./v1/costs?project=" + encodeURIComponent(project);
+    rows = await api();
+    $("details").hidden = true;
+    $("#mode").textContent = project + " · Revisi " + rows.length;
+    render();
+  } catch {
+    token = "";
+    error(
+      Error(
+        "Koneksi gagal. Gunakan server Supabase dan akun anggota proyek aktif.",
+      ),
+    );
+  }
+};
+function add(parent, tag, value = "") {
+  const el = document.createElement(tag);
+  el.textContent = value;
+  parent.append(el);
+  return el;
+}
+function form(type, title, fields) {
+  const f = add($("#actions"), "form");
+  add(f, "b", title);
+  for (const [key, label, opts] of [["doc", "Nomor bukti"], ...fields]) {
+    const input = add(
+      add(f, "label", label),
+      Array.isArray(opts) ? "select" : "input",
+    );
+    input.name = key;
+    input.required = true;
+    if (Array.isArray(opts)) opts.forEach((v) => add(input, "option", v));
+    else if (opts) {
+      input.type = "number";
+      input.min = input.step = opts;
+    }
+  }
+  const button = add(
+    f,
+    "button",
+    type === "approve" ? "Kunci anggaran" : "Catat",
+  );
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    try {
+      const event = { type };
+      for (const field of f.elements)
+        if (field.name)
+          event[field.name] =
+            field.type === "number" ? field.valueAsNumber : field.value.trim();
+      if (token) rows = await api(event);
+      else {
+        const next = [
+          ...rows,
+          {
+            payload: event,
+            recorded_at: new Date().toISOString(),
+            actor: "Lokal",
+          },
+        ];
+        ledger(next.map((r) => r.payload));
+        localStorage.setItem("fe41-demo", JSON.stringify(next));
+        rows = next;
+      }
+      render();
+    } catch (err) {
+      error(err);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+function render() {
+  const { lines, journal, approved, budget, actual, inventory, payable } =
+    ledger(rows.map((r) => r.payload));
+  for (const s of ["#stats", "nav", "section", "#actions", "output"])
+    $(s).replaceChildren();
+  if (!token) $("#mode").textContent = "Simulasi lokal · tersimpan di browser";
+  else if (!$("#logout")) {
+    const b = add($("header"), "button", "Keluar");
+    b.id = "logout";
+    b.onclick = () => location.reload();
+  }
+  for (const [label, n] of [
+    ["RAB langsung", budget],
+    ["Realisasi", actual],
+    ["Sisa anggaran", budget - actual],
+    ["Persediaan", inventory],
+    ["Utang", payable],
+  ])
+    add(add($("#stats"), "article", label), "strong", rp(n));
+  ["RAB & AHSP", "Persediaan", "Jurnal", "Riwayat"].forEach((label, i) => {
+    const b = add($("nav"), "button", label);
+    if (i === tab) b.className = "active";
+    b.onclick = () => {
+      tab = i;
+      render();
+    };
+  });
+  add(
+    $("section"),
+    "b",
+    approved ? "RAB terkunci" : "Draf · volume × koefisien × harga satuan",
+  );
+  const table = add($("section"), "table");
+  function row(values, tag = "td") {
+    const tr = add(table, "tr");
+    values.forEach((v) => add(tr, tag, v));
+  }
+  row(
+    [
+      "WBS / pekerjaan|Kode|Komponen|Jenis|Volume|Koef.|Kebutuhan|Harga|RAB|Aktual|Sisa",
+      "Kode|Material|Rencana|Dipakai|Stok|Nilai stok",
+      "Bukti|Kode|Debit|Kredit|Nilai per sisi",
+      "Waktu|Pelaksana|Bukti|Kegiatan|Kode|Mitra|Jumlah|Harga",
+    ]
+      .at(tab)
+      .split("|"),
+    "th",
+  );
+  const mat = [],
+    other = [];
+  for (const l of lines) {
+    const m = l.category === "Material";
+    (m ? mat : other).push(l.id);
+    if (!tab)
+      row([
+        l.work,
+        l.id,
+        l.name,
+        l.category,
+        l.volume + " " + l.workUnit,
+        l.factor,
+        l.need + " " + l.unit,
+        rp(l.price),
+        rp(l.amount),
+        rp(l.actual),
+        rp(l.amount - l.actual),
+      ]);
+    if (tab === 1 && m)
+      row([
+        l.id,
+        l.name,
+        l.need,
+        l.used / 1000,
+        l.stock / 1000 + " " + l.unit,
+        rp(l.value),
+      ]);
+  }
+  if (tab === 2)
+    journal.forEach((j) => row([j.doc, j.id, j.debit, j.credit, rp(j.amount)]));
+  if (tab === 3)
+    rows.forEach(({ actor, recorded_at, payload: p }) =>
+      row([
+        new Date(recorded_at).toLocaleString("id-ID"),
+        actor,
+        p.doc,
+        p.type,
+        p.id,
+        p.party,
+        p.quantity,
+        p.price,
+      ]),
+    );
+  const price = ["price", "Harga satuan (Rp)", 1],
+    qty = ["quantity", "Jumlah", 0.001],
+    party = ["party", "Pemasok / penerima"];
+  if (!approved) {
+    form("plan", "Tambah komponen", [
+      ["work", "WBS / pekerjaan"],
+      ["volume", "Volume pekerjaan", 0.001],
+      ["workUnit", "Sat. pekerjaan"],
+      ["id", "Kode unik komponen"],
+      [
+        "category",
+        "Jenis",
+        ["Material", "Upah", "Alat", "Subkontrak", "Lainnya"],
+      ],
+      ["name", "Nama komponen"],
+      ["factor", "Koefisien", 0.001],
+      ["unit", "Sat. komponen"],
+      price,
+    ]);
+    if (lines.length) form("approve", "Persetujuan permanen", []);
+  } else {
+    if (mat.length) {
+      form("receive", "Terima pembelian kredit", [
+        ["id", "Kode", mat],
+        party,
+        qty,
+        price,
+      ]);
+      form("issue", "Pakai material", [["id", "Kode", mat], qty]);
+    }
+    if (other.length)
+      form("service", "Tagihan nonmaterial", [
+        ["id", "Kode", other],
+        party,
+        qty,
+        price,
+      ]);
+  }
+}
+render();

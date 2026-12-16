@@ -47,3 +47,8 @@ Gunakan Node 24, `cd backend && npm ci`. Atur melalui secret manager server:
 Jalankan `npm start`. Klien mengirim access token Supabase sebagai Bearer ke POST `/v1/me/bootstrap`, lalu POST `/v1/onboarding/workspace`. Server memvalidasi sesi di Auth setiap permintaan. Profil Neon tidak ditautkan otomatis. Gunakan database terpisah dari Neon. Tidak ada akses langsung tabel oleh browser.
 
 Uji dari root dengan `FORMA_API_URL=http://127.0.0.1:8080 node --test tests/*.test.mjs` saat server lokal aktif. Ini tidak menguji transaksi dengan akun nyata.
+
+## Kontrol biaya
+Jalankan migrasi project_cost_events. Atur APP_ORIGIN persis sesuai origin HTTPS server (tanpa slash), gunakan key sb_publishable_ untuk login di /. Tanpa login, simulasi localStorage tidak disinkronkan. GET /v1/costs?project=UUID membaca riwayat; POST menerima {version,event}, version = jumlah dokumen sebelumnya. Peran aktif estimator: plan, manager: approve, warehouse: receive/issue, finance: service, owner: semua. Akun DB server perlu SELECT dan INSERT event serta izin lock proyek dan keanggotaan.
+
+Satu RAB langsung per proyek, saldo awal nol, stok per kode komponen, rata-rata bergerak, transaksi kredit saja. Jurnal diturunkan dari bukti, bukan buku besar final. Belum ada revisi, pembalikan, pembayaran, pajak, tutup periode atau pemisahan wajib pembuat dan penyetuju. Jangan gunakan untuk pembukuan resmi sebelum kontrol tersebut tersedia.

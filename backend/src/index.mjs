@@ -1,3 +1,4 @@
+import {costs} from "./cost-api.mjs";
 import postgres from "postgres";
 import { supabaseIdentity } from "./supabase.mjs";
 const useSupabase = Boolean(process.env.SUPABASE_URL);
@@ -72,7 +73,7 @@ async function hasProjectAccess(sql, userId, organizationId, projectId) {
 export default {
   async fetch(request) {
     const url = new URL(request.url);
-    if (request.headers.get("origin") && request.headers.get("origin") !== "https://akvisomr-eng.github.io") {
+    if (request.headers.get("origin") && request.headers.get("origin") !== "https://akvisomr-eng.github.io" && request.headers.get("origin") !== process.env.APP_ORIGIN) {
       return json({ error: "origin_not_allowed" }, 403);
     }
     if (request.method === "OPTIONS") {
@@ -90,7 +91,8 @@ export default {
     const isBootstrap = url.pathname === "/v1/me/bootstrap" && request.method === "POST";
     const isWorkspaceRoute = url.pathname === "/v1/onboarding/workspace" && request.method === "POST";
     const isSurveyRoute = url.pathname === "/v1/surveys" && ["GET", "POST"].includes(request.method);
-    if (!isBootstrap && !isWorkspaceRoute && !isSurveyRoute) return json({ error: "not_found" }, 404);
+    const costRoute = useSupabase && url.pathname === "/v1/costs" && ["GET","POST"].includes(request.method);
+    if (!costRoute && !isBootstrap && !isWorkspaceRoute && !isSurveyRoute) return json({ error: "not_found" }, 404);
     const identity = await requireIdentity(request);
     if (!identity) return json({ error: "unauthorized" }, 401);
 
@@ -122,6 +124,7 @@ export default {
 
       const profile = await resolveProfile(sql, identity.subject);
       if (!profile) return json({ error: "profile_not_provisioned" }, 403);
+      if (costRoute) return await costs(sql,request,profile.id,json);
 
       if (isWorkspaceRoute) {
         const raw = await request.text();

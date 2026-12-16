@@ -37,9 +37,9 @@ jobs:
         run: |
           rm -rf _site
           mkdir -p _site
-          cp index.html management-prototype.html construction-estimator.html field-survey.html _site/
+          cp index.html management-prototype.html construction-estimator.html rab.html field-survey.html _site/
           mkdir -p _site/src
-          cp src/construction-estimator.mjs _site/src/
+          cp src/costs.mjs src/rab.mjs src/construction-estimator.mjs _site/src/
           if [ -d assets ]; then cp -R assets _site/assets; fi
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
