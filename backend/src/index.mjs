@@ -1,3 +1,6 @@
+import postgres from "postgres";
+import { supabaseIdentity } from "./supabase.mjs";
+const useSupabase = Boolean(process.env.SUPABASE_URL);
 import { neon } from "@neondatabase/serverless";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { isUuid, parseJsonBody, validateSurveyPayload, validateWorkspacePayload } from "./validation.mjs";
@@ -19,6 +22,11 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 let sqlClient;
 let jwks;
 function getSql() {
+  if (useSupabase) {
+    if (!process.env.SUPABASE_DB_URL) throw new Error('Missing Supabase database');
+    sqlClient ??= postgres(process.env.SUPABASE_DB_URL, { ssl: 'verify-full', prepare: false, max: 4, idle_timeout: 20 });
+    return sqlClient;
+  }
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL missing");
   sqlClient ??= neon(process.env.DATABASE_URL);
   return sqlClient;
@@ -33,6 +41,7 @@ async function requireIdentity(request) {
   const match = auth.match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
   try {
+    if (useSupabase) return await supabaseIdentity(match[1]);
     const issuer = process.env.NEON_AUTH_BASE_URL;
     if (!issuer) throw new Error("NEON_AUTH_BASE_URL missing");
     const { payload } = await jwtVerify(match[1], getJwks(), { issuer });
@@ -43,7 +52,7 @@ async function requireIdentity(request) {
   }
 }
 async function resolveProfile(sql, subject) {
-  const rows = await sql`SELECT id FROM public.user_profiles WHERE auth_subject = ${subject} AND is_active = true LIMIT 1`;
+  const rows = await sql`SELECT id FROM public.user_profiles WHERE auth_subject = ${subject} AND auth_provider = ${useSupabase ? "supabase" : "better_auth"} AND is_active = true LIMIT 1`;
   return rows[0] ?? null;
 }
 async function hasProjectAccess(sql, userId, organizationId, projectId) {
@@ -91,7 +100,7 @@ export default {
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identity.subject)) {
           return json({ error: "invalid_identity_subject" }, 401);
         }
-        const authUsers = await sql`SELECT id, name, email FROM neon_auth."user" WHERE id = ${identity.subject}::uuid LIMIT 1`;
+        const authUsers = useSupabase ? [identity] : await sql`SELECT id, name, email FROM neon_auth."user" WHERE id = ${identity.subject}::uuid LIMIT 1`;
         const authUser = authUsers[0];
         if (!authUser || typeof authUser.email !== "string" || !authUser.email.trim()) {
           return json({ error: "auth_user_not_found" }, 403);
@@ -101,11 +110,13 @@ export default {
           : authUser.email.split("@")[0].slice(0, 255);
         const profiles = await sql`
           INSERT INTO public.user_profiles (auth_provider, auth_subject, full_name, email, is_active)
-          VALUES ('better_auth', ${identity.subject}, ${fullName}, ${authUser.email}, true)
+          VALUES (${useSupabase ? 'supabase' : 'better_auth'}, ${identity.subject}, ${fullName}, ${authUser.email}, true)
           ON CONFLICT (auth_subject) DO UPDATE
             SET full_name = EXCLUDED.full_name, email = EXCLUDED.email, updated_at = now()
+          WHERE user_profiles.auth_provider = EXCLUDED.auth_provider AND user_profiles.is_active
           RETURNING id, full_name AS "fullName", email
         `;
+        if (!profiles.length) return json({error: "profile_unavailable"}, 403);
         return json({ data: profiles[0], organizationMembershipRequired: true });
       }
 
@@ -119,7 +130,7 @@ export default {
         const validated = validateWorkspacePayload(parsed.value);
         if (!validated.ok) return json({ error: validated.error }, 400);
         const value = validated.value;
-        const transaction = await sql.transaction([
+        const statements = sql => [
           sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity.subject}, 0))`,
           sql`
             WITH profile AS MATERIALIZED (
@@ -157,7 +168,14 @@ export default {
             FROM org JOIN project ON project.organization_id = org.id
             JOIN membership ON membership.organization_id = org.id
           `
-        ]);
+        ];
+        const transaction = useSupabase
+          ? await sql.begin(async tx => {
+              const [lock, create] = statements(tx);
+              await lock;
+              return [null, await create];
+            })
+          : await sql.transaction(statements(sql));
         const rows = transaction[1] || [];
         if (!rows.length) return json({ error: "workspace_already_exists" }, 409);
         return json({ data: rows[0] }, 201);

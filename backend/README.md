@@ -34,3 +34,16 @@ A guarded manual GitHub Actions workflow is available at `.github/workflows/depl
 4. Review the workflow logs and invocation URL, then test `GET /health`, invalid-token rejection, authenticated bootstrap, first-workspace creation, and cross-organization access denial before connecting the public UI.
 
 The workflow deploys only the API source and runs syntax/validation checks first. It does not enable uploads or AI. Do not expose a frontend pointing at this API until authenticated end-to-end tests pass. Do not put database URLs, OAuth secrets, or API keys in GitHub source or the browser.
+
+## Forma Elan 4.1 — Node dan Supabase
+
+Gunakan Node 24, `cd backend && npm ci`. Atur melalui secret manager server:
+
+- `SUPABASE_URL`: URL HTTPS proyek; jika tidak ada, mode lama Neon digunakan.
+- `SUPABASE_PUBLISHABLE_KEY`: kunci publik proyek yang sama.
+- `SUPABASE_DB_URL`: URI PostgreSQL pooler proyek yang sama, TLS dengan CA tepercaya, tanpa parameter sslmode. Gunakan akun backend khusus dengan hak minimum dan akses tabel melalui RLS. Jangan masukkan URI ke frontend.
+- `PORT`: default 8080.
+
+Jalankan `npm start`. Klien mengirim access token Supabase sebagai Bearer ke POST `/v1/me/bootstrap`, lalu POST `/v1/onboarding/workspace`. Server memvalidasi sesi di Auth setiap permintaan. Profil Neon tidak ditautkan otomatis. Gunakan database terpisah dari Neon. Tidak ada akses langsung tabel oleh browser.
+
+Uji dari root dengan `FORMA_API_URL=http://127.0.0.1:8080 node --test tests/*.test.mjs` saat server lokal aktif. Ini tidak menguji transaksi dengan akun nyata.
