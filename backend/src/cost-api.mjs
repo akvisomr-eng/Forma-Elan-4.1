@@ -23,12 +23,18 @@ export async function costs(sql, request, user, json) {
       const role = new Map([
         ["plan", "estimator"],
         ["approve", "manager"],
-        ["receive", "warehouse"],
+        ["supplier", "procurement"],
+        ["requisition", "warehouse"],
+        ["purchase", "procurement"],
+        ["delivery", "warehouse"],
         ["issue", "warehouse"],
         ["service", "finance"],
         ["payment", "finance"],
       ]);
-      if (m.role !== "owner" && role.get(event.type) !== m.role)
+      if (
+        !role.has(event.type) ||
+        (m.role !== "owner" && role.get(event.type) !== m.role)
+      )
         return json({ error: "Peran tidak sesuai" }, 403);
       events.push(event);
       try {

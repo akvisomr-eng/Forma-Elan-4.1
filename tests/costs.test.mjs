@@ -105,3 +105,47 @@ test("service liability is separate from material bill", () => {
   );
   assert.equal(s.journal.at(-1).id, "U");
 });
+const pr = { type: "requisition", doc: "PR1", id: "M", quantity: 2 };
+const po = {
+  type: "purchase",
+  doc: "PO1",
+  pr: "PR1",
+  vendor: "V1",
+  price: 50001,
+};
+const procurement = [
+  ...base,
+  { type: "supplier", doc: "V1", party: "Distributor", contact: "Sales" },
+  pr,
+  po,
+];
+const incoming = { type: "delivery", doc: "D1", po: "PO1", quantity: 0.5 };
+test("PO is not a liability; split receipt retains vendor, price and rounding", () => {
+  assert.equal(ledger(procurement).journal.length, 0);
+  const partial = ledger([
+    ...procurement,
+    { ...incoming, price: 1, party: "wrong" },
+  ]);
+  assert.equal(partial.payable, 25001);
+  assert.equal(partial.bills[0].party, "Distributor");
+  const done = ledger([
+    ...procurement,
+    incoming,
+    { ...incoming, quantity: 1.5, doc: "D2" },
+    use,
+    { ...pay, invoice: "D2" },
+  ]);
+  assert.equal(done.inventory, 50001);
+  assert.equal(done.actual, 50001);
+  assert.equal(done.payable, 60002);
+  assert.equal(done.orders[0].received, 2000);
+});
+test("reject duplicate ordering, overdelivery and invalid PR references", () => {
+  for (const event of [
+    { ...po, doc: "PO2" },
+    { ...incoming, quantity: 3 },
+    { ...incoming, po: "missing" },
+    { ...pr, doc: "PR2", id: "U" },
+  ])
+    assert.throws(() => ledger([...procurement, event]));
+});

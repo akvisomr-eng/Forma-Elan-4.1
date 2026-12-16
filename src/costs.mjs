@@ -23,6 +23,9 @@ function round(n, d) {
   return money(Number((n + d / 2n) / d));
 }
 export function ledger(events) {
+  const vendors = new Map(),
+    requests = new Map(),
+    orders = new Map();
   const lines = new Map(),
     docs = new Set(),
     bills = new Map(),
@@ -32,7 +35,23 @@ export function ledger(events) {
     actual = 0,
     inventory = 0,
     payable = 0;
-  for (const e of events) {
+  for (const raw of events) {
+    let e = raw;
+    if (raw.type === "delivery") {
+      const order = orders.get(raw.po);
+      check(order, "PO tidak ditemukan");
+      const received = order.received + Number(qty(raw.quantity));
+      check(received <= order.ordered, "Penerimaan melebihi sisa PO");
+      order.received = received;
+      e = {
+        type: "receive",
+        doc: raw.doc,
+        id: order.id,
+        quantity: raw.quantity,
+        party: order.party,
+        price: order.price,
+      };
+    }
     const { doc, type, id, price } = e;
     text(doc);
     check(!docs.has(doc), "Nomor bukti sudah dipakai");
@@ -61,6 +80,31 @@ export function ledger(events) {
         debit: "2100 Utang",
         credit: e.method === "Kas" ? "1100 Kas" : "1110 Bank",
         amount,
+      });
+      continue;
+    }
+    if (type === "supplier") {
+      text(e.party);
+      text(e.contact);
+      vendors.set(doc, { code: doc, party: e.party, contact: e.contact });
+      continue;
+    }
+    if (type === "purchase") {
+      const request = requests.get(e.pr),
+        vendor = vendors.get(e.vendor);
+      check(request && !request.po, "PR tidak tersedia");
+      check(vendor, "Pemasok tidak ditemukan");
+      check(money(price) > 0, "Harga PO wajib positif");
+      const total = round(BigInt(request.ordered) * BigInt(price), 1000n);
+      check(total > 0);
+      request.po = doc;
+      orders.set(doc, {
+        ...request,
+        party: vendor.party,
+        vendor: e.vendor,
+        price,
+        total,
+        received: 0,
       });
       continue;
     }
@@ -95,6 +139,17 @@ export function ledger(events) {
     check(approved && l, "Sahkan RAB dan pilih komponen");
     const q = qty(e.quantity),
       material = l.category === "Material";
+    if (type === "requisition") {
+      check(material, "PR hanya untuk material");
+      requests.set(doc, {
+        pr: doc,
+        id,
+        ordered: Number(q),
+        unit: l.unit,
+        name: l.name,
+      });
+      continue;
+    }
     let amount,
       debit = "1500 Pekerjaan berjalan",
       credit = "2100 Utang";
@@ -112,6 +167,12 @@ export function ledger(events) {
       );
       text(e.party);
       amount = round(q * BigInt(money(price)), 1000n);
+      if (raw.type === "delivery") {
+        const order = orders.get(raw.po);
+        const cumulative = round(BigInt(order.received) * BigInt(price), 1000n);
+        amount = cumulative - (order.invoiced ?? 0);
+        order.invoiced = cumulative;
+      }
       bills.set(doc, { doc, id, party: e.party, amount, remaining: amount });
       payable = money(payable + amount);
       if (material) {
@@ -149,6 +210,9 @@ export function ledger(events) {
   for (const key of ["debit", "credit", "balanceDebit", "balanceCredit"])
     totals[key] = balances.reduce((n, a) => money(n + a[key]), 0);
   return {
+    suppliers: [...vendors.values()],
+    requests: [...requests.values()],
+    orders: [...orders.values()],
     bills: [...bills.values()],
     balances,
     totals,

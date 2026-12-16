@@ -57,7 +57,10 @@ function add(parent, tag, value = "") {
 function form(type, title, fields) {
   const f = add($("#actions"), "form");
   add(f, "b", title);
-  for (const [key, label, opts] of [["doc", "Nomor bukti"], ...fields]) {
+  for (const [key, label, opts] of [
+    ["doc", type === "supplier" ? "Kode pemasok" : "Nomor bukti"],
+    ...fields,
+  ]) {
     const input = add(
       add(f, "label", label),
       Array.isArray(opts) ? "select" : "input",
@@ -108,6 +111,9 @@ function form(type, title, fields) {
 }
 function render() {
   const {
+    suppliers,
+    requests,
+    orders,
     bills,
     balances,
     totals,
@@ -142,6 +148,8 @@ function render() {
     "Riwayat",
     "Utang & pembayaran",
     "Neraca saldo",
+    "Pengadaan",
+    "Pemasok",
   ].forEach((label, i) => {
     const b = add($("nav"), "button", label);
     if (i === tab) b.className = "active";
@@ -165,9 +173,11 @@ function render() {
       "WBS / pekerjaan|Kode|Komponen|Jenis|Volume|Koef.|Kebutuhan|Harga|RAB|Aktual|Sisa",
       "Kode|Material|Rencana|Dipakai|Stok|Nilai stok",
       "Bukti|Kode|Debit|Kredit|Nilai per sisi",
-      "Waktu|Pelaksana|Bukti|Kegiatan|Kode|Mitra|Jumlah|Harga|Tagihan|Metode|Dibayar",
+      "Waktu|Pelaksana|Bukti|Kegiatan|Kode|Mitra|Jumlah|Harga|Tagihan|Metode|Dibayar|Referensi",
       "Bukti|Mitra|Kode|Tagihan|Terbayar|Sisa|Status",
       "Akun|Mutasi debit|Mutasi kredit|Saldo debit|Saldo kredit",
+      "PR|Kode|Material|Diminta|PO|Pemasok|Harga|Nilai PO|Diterima|Sisa|Status",
+      "Kode pemasok|Nama|Kontak",
     ]
       .at(tab)
       .split("|"),
@@ -218,6 +228,7 @@ function render() {
         p.invoice,
         p.method,
         p.type === "payment" ? rp(p.amount) : "",
+        p.po ?? p.pr ?? p.vendor,
       ]),
     );
   if (tab === 5) {
@@ -275,6 +286,72 @@ function render() {
   const price = ["price", "Harga satuan (Rp)", 1],
     qty = ["quantity", "Jumlah", 0.001],
     party = ["party", "Pemasok / penerima"];
+  if (tab === 7) {
+    suppliers.forEach((v) => row([v.code, v.party, v.contact]));
+    form("supplier", "Daftarkan pemasok proyek", [
+      ["party", "Nama pemasok"],
+      ["contact", "Kontak"],
+    ]);
+    return;
+  }
+  if (tab === 6) {
+    const byPO = new Map(orders.map((o) => [o.po, o]));
+    for (const r of requests) {
+      const o = byPO.get(r.po);
+      const received = o?.received ?? 0;
+      row([
+        r.pr,
+        r.id,
+        r.name,
+        r.ordered / 1000 + " " + r.unit,
+        r.po ?? "—",
+        o?.party ?? "—",
+        o ? rp(o.price) : "—",
+        o ? rp(o.total) : "—",
+        received / 1000,
+        (r.ordered - received) / 1000,
+        !o
+          ? "Menunggu PO"
+          : received === r.ordered
+            ? "Lengkap"
+            : received
+              ? "Sebagian"
+              : "Dipesan",
+      ]);
+    }
+    if (!approved || !mat.length) {
+      add(
+        $("section"),
+        "p",
+        "Tambahkan material di RAB dan sahkan anggaran terlebih dahulu.",
+      );
+      return;
+    }
+    form("requisition", "Permintaan pembelian (PR)", [
+      ["id", "Kode material", mat],
+      qty,
+    ]);
+    const pending = requests.filter((r) => !r.po),
+      open = orders.filter((o) => o.received < o.ordered);
+    if (!suppliers.length)
+      add(
+        $("#actions"),
+        "p",
+        "Daftarkan pemasok melalui tab Pemasok untuk membuat PO.",
+      );
+    if (pending.length && suppliers.length)
+      form("purchase", "Pesanan pembelian (PO)", [
+        ["pr", "Nomor PR", pending.map((r) => r.pr)],
+        ["vendor", "Kode pemasok", suppliers.map((v) => v.code)],
+        price,
+      ]);
+    if (open.length)
+      form("delivery", "Penerimaan kredit", [
+        ["po", "Nomor PO", open.map((o) => o.po)],
+        qty,
+      ]);
+    return;
+  }
   if (!approved) {
     form("plan", "Tambah komponen", [
       ["work", "WBS / pekerjaan"],
@@ -294,12 +371,15 @@ function render() {
     if (lines.length) form("approve", "Persetujuan permanen", []);
   } else {
     if (mat.length) {
-      form("receive", "Terima pembelian kredit", [
-        ["id", "Kode", mat],
-        party,
-        qty,
-        price,
-      ]);
+      const link = add(
+        $("#actions"),
+        "button",
+        "Buka pengadaan & penerimaan →",
+      );
+      link.onclick = () => {
+        tab = 6;
+        render();
+      };
       form("issue", "Pakai material", [["id", "Kode", mat], qty]);
     }
     if (other.length)
