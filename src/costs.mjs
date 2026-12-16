@@ -24,6 +24,18 @@ function round(n, d) {
 }
 // Only enforce new purchasing caps on append: old documents remain replayable.
 export function ledger(events, { validateAppend = false } = {}) {
+  const warehouses = new Map([["PUSAT", "Gudang pusat"]]),
+    bins = new Map(),
+    movements = [];
+  function move(doc, id, location, delta) {
+    check(warehouses.has(location), "Gudang tidak ditemukan");
+    const key = JSON.stringify([location, id]);
+    const balance = (bins.get(key)?.balance ?? 0) + delta;
+    check(balance >= 0, "Stok gudang tidak cukup");
+    const entry = { doc, id, location, delta, balance: money(balance) };
+    bins.set(key, entry);
+    movements.push(entry);
+  }
   const vendors = new Map(),
     requests = new Map(),
     orders = new Map();
@@ -58,6 +70,12 @@ export function ledger(events, { validateAppend = false } = {}) {
     text(doc);
     check(!docs.has(doc), "Nomor bukti sudah dipakai");
     docs.add(doc);
+    if (type === "warehouse") {
+      text(e.name);
+      check(!warehouses.has(doc), "Kode gudang sudah ada");
+      warehouses.set(doc, e.name);
+      continue;
+    }
     if (type === "approve") {
       check(!approved && lines.size, "RAB kosong atau sudah disahkan");
       approved = true;
@@ -163,6 +181,15 @@ export function ledger(events, { validateAppend = false } = {}) {
     }
     const q = qty(e.quantity),
       material = l.category === "Material";
+    if (type === "transfer") {
+      check(
+        material && e.location !== e.destination,
+        "Pilih material dan dua gudang berbeda",
+      );
+      move(doc, id, e.location, -Number(q));
+      move(doc, id, e.destination, Number(q));
+      continue;
+    }
     if (type === "requisition") {
       check(material, "PR hanya untuk material");
       l.reserved = money(l.reserved + Number(q));
@@ -188,6 +215,7 @@ export function ledger(events, { validateAppend = false } = {}) {
       check(material && l.stock >= Number(q), "Stok tidak cukup");
       amount = round(BigInt(l.value) * q, BigInt(l.stock));
       credit = "1300 Persediaan";
+      move(doc, id, raw.location ?? "PUSAT", -Number(q));
       l.stock -= Number(q);
       l.value -= amount;
       inventory -= amount;
@@ -213,6 +241,7 @@ export function ledger(events, { validateAppend = false } = {}) {
       payable = money(payable + amount);
       if (material) {
         debit = "1300 Persediaan";
+        move(doc, id, raw.location ?? "PUSAT", Number(q));
         l.stock = money(l.stock + Number(q));
         l.value += amount;
         inventory = money(inventory + amount);
@@ -246,6 +275,9 @@ export function ledger(events, { validateAppend = false } = {}) {
   for (const key of ["debit", "credit", "balanceDebit", "balanceCredit"])
     totals[key] = balances.reduce((n, a) => money(n + a[key]), 0);
   return {
+    warehouses: [...warehouses].map(([code, name]) => ({ code, name })),
+    bins: [...bins.values()],
+    movements,
     suppliers: [...vendors.values()],
     requests: [...requests.values()],
     orders: [...orders.values()],

@@ -185,3 +185,35 @@ test("extension needs reason, positive change and material", () => {
   ])
     assert.throws(() => append(...base, { ...extra, ...patch }));
 });
+const depot = { type: "warehouse", doc: "G2", name: "Gudang lokasi" };
+const transfer = {
+  type: "transfer",
+  doc: "TR1",
+  location: "PUSAT",
+  destination: "G2",
+  quantity: 1,
+  id: "M",
+};
+test("transfer has paired entries, no additional liability or expense", () => {
+  const s = ledger([...base, buy, depot, transfer]);
+  assert.deepEqual(
+    s.bins.map((b) => b.balance),
+    [1000, 1000],
+  );
+  assert.equal(s.inventory, 100000);
+  assert.equal(s.journal.length, 1);
+  assert.equal(s.movements.length, 3);
+  const t = ledger([...base, buy, depot, transfer, { ...use, location: "G2" }]);
+  assert.equal(t.actual, 50000);
+  assert.equal(t.bins[1].balance, 0);
+});
+test("location balance protects against overdrafts even with sufficient total stock", () => {
+  for (const e of [
+    { ...transfer, destination: "PUSAT" },
+    { ...transfer, destination: "none" },
+    { ...use, location: "G2" },
+  ])
+    assert.throws(() => ledger([...base, buy, depot, e]));
+  const s = ledger([...procurement, depot, { ...incoming, location: "G2" }]);
+  assert.equal(s.bins[0].location, "G2");
+});

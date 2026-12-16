@@ -1,0 +1,20 @@
+# Deploy ERP Forma Elan 4.1 — kandidat staging
+
+Container menjalankan **RAB dan API** pada satu origin, bukan situs pemasaran. GitHub Pages hanya untuk demo statis. Jangan masukkan transaksi riil ke mode demo. Jangan gunakan workflow Neon untuk container ini.
+
+1. Siapkan PostgreSQL Supabase staging terpisah. Cadangkan sebelum migrasi. Cocokkan versi `supabase/migrations` dengan riwayat target; jalankan hanya versi yang belum diterapkan, berurutan. Fitur gudang memakai tabel event yang sama. Jangan jalankan `backend/integration.mjs` pada database perusahaan: skrip itu untuk PostgreSQL lokal kosong saja (port 55439).
+2. Gunakan akun DB khusus server, TLS terverifikasi, akses hanya tabel aplikasi. Siapkan kebijakan RLS untuk akun server; jangan beri akses langsung browser. Server perlu baca profil, proyek, anggota, event, tulis event serta izin kunci baris proyek dan anggota. Bootstrap dan survei juga membutuhkan izin sesuai endpoint. Pastikan akun Supabase Auth email terverifikasi, `user_profiles.auth_subject` sesuai UUID, provider `supabase`, profil dan membership aktif. Gunakan ID proyek yang sesuai saat masuk. Akses data biaya berlaku untuk seluruh anggota aktif organisasi proyek, bukan pembatasan per proyek.
+3. Build dari root: `docker build -t forma-erp:staging .`. Masukkan variabel berikut lewat secret manager saat runtime, bukan build args atau Git:
+   - `APP_ORIGIN`: origin HTTPS tanpa slash akhir.
+   - `SUPABASE_URL`: https://<ref>.supabase.co tanpa slash akhir.
+   - `SUPABASE_PUBLISHABLE_KEY`: kunci sb_publishable_ proyek tersebut.
+   - `SUPABASE_DB_URL`: URI postgres pooler proyek yang sama tanpa query string, password URL-encoded. Bila perlu pasang CA tepercaya melalui NODE_EXTRA_CA_CERTS.
+   - `NODE_ENV=production` (default image), `PORT=8080`.
+4. Contoh host dengan variabel sudah diinjeksikan: `docker run --rm -p 127.0.0.1:8080:8080 -e APP_ORIGIN -e SUPABASE_URL -e SUPABASE_PUBLISHABLE_KEY -e SUPABASE_DB_URL forma-erp:staging`. Gunakan reverse proxy HTTPS, rate limit dan batas request. `/health` untuk proses, `/ready` untuk konektivitas dan pemeriksaan dasar tabel, bukan bukti semua kebijakan RLS berfungsi.
+5. Sebelum go-live: verifikasi login asli, penolakan lintas organisasi, setiap peran, satu siklus PR–PO–penerimaan–transfer–pemakaian–pembayaran dan muat ulang dari browser lain. Pastikan jurnal seimbang. Uji restore backup. Jangan rilis jika salah satu gagal. Mode produksi tidak memakai localStorage untuk transaksi.
+
+## Gudang dan kompatibilitas
+Manager/owner membuat `warehouse` (doc=kode unik, name). Warehouse/owner mencatat `transfer` (doc,id,quantity,location,destination) langsung dalam satu proyek; `delivery` dan `issue` memakai location. Mutasi lama tanpa lokasi diasumsikan PUSAT. Konfirmasi saldo fisik awal sebelum migrasi operasional. Kuantitas per gudang, rata-rata biaya per komponen proyek. Transfer bukan biaya atau pembelian baru. Belum ada barang dalam perjalanan, opname, retur atau perpindahan antarproyek.
+
+## Rollback
+Hentikan penulisan, simpan snapshot dan periksa jenis event terbaru. Hanya rollback ke image yang dapat membaca seluruh riwayat. Setelah event gudang ditulis, gunakan perbaikan maju jika image sebelumnya tidak kompatibel. Jangan hapus dokumen untuk memulihkan layanan.

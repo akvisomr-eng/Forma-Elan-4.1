@@ -1,0 +1,63 @@
+// Dedicated empty local database only. No production credentials consumed.
+import postgres from "postgres";
+import { readFile, readdir } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { costs } from "./src/cost-api.mjs";
+const sql = postgres({
+  host: "127.0.0.1",
+  port: 55439,
+  database: "postgres",
+  username: "postgres",
+  password: "test",
+  prepare: false,
+});
+try {
+  await sql
+    .begin(async (tx) => {
+      await tx`create role anon`;
+      await tx`create role authenticated`;
+      const dir = new URL("../supabase/migrations/", import.meta.url);
+      for (const file of (await readdir(dir)).sort())
+        await tx.unsafe(await readFile(new URL(file, dir), "utf8"));
+      const [{ id: user }] =
+        await tx`insert into user_profiles(auth_provider,auth_subject) values('supabase','test') returning id`;
+      const [{ id: org }] =
+        await tx`insert into organizations(name) values('test') returning id`;
+      const [{ id: project }] =
+        await tx`insert into projects(organization_id,code,name,status) values(${org},'TEST','test','planning') returning id`;
+      await tx`insert into organization_memberships values(${org},${user},'warehouse','active')`;
+      const call = (actor, event, version = 0) =>
+        costs(
+          { begin: (fn) => fn(tx) },
+          new Request(
+            `http://test/v1/costs?project=${project}`,
+            event
+              ? { method: "POST", body: JSON.stringify({ event, version }) }
+              : {},
+          ),
+          actor,
+          (data, status = 200) => ({ data, status }),
+        );
+      const depot = { type: "warehouse", doc: "G2", name: "Site" };
+      assert.equal((await call(crypto.randomUUID())).status, 403);
+      assert.equal((await call(user, depot)).status, 403);
+      await tx`update organization_memberships set role='manager' where user_id=${user}`;
+      assert.equal((await call(user, depot)).status, 200);
+      assert.equal((await call(user, depot)).status, 409);
+      assert.equal((await call(user, depot, 1)).status, 400);
+      assert.deepEqual((await call(user)).data.rows[0].payload, depot);
+      await assert.rejects(
+        tx.savepoint((t) => t`delete from project_cost_events`),
+        /append only/,
+      );
+      throw Error("rollback-test");
+    })
+    .catch((e) => {
+      if (e.message !== "rollback-test") throw e;
+    });
+  console.log(
+    "PostgreSQL migrations, project access, roles, version, replay and immutability passed",
+  );
+} finally {
+  await sql.end();
+}

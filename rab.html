@@ -117,12 +117,12 @@
   </style>
   <header>
     <small>FORMA ELAN　/　KONTROL PROYEK</small><span id="mode"></span
-    ><button onclick="print()">Cetak laporan</button>
+    ><button id="print">Cetak laporan</button>
   </header>
   <h1>Anggaran & realisasi</h1>
   <details>
     <summary>Hubungkan proyek Supabase</summary>
-    <form id="login">
+    <form id="login" method="post">
       <label>ID proyek<input name="project" required /></label
       ><label>Email<input type="email" name="email" required /></label
       ><label

@@ -22,10 +22,10 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 
 let sqlClient;
 let jwks;
-function getSql() {
+export function getSql() {
   if (useSupabase) {
     if (!process.env.SUPABASE_DB_URL) throw new Error('Missing Supabase database');
-    sqlClient ??= postgres(process.env.SUPABASE_DB_URL, { ssl: 'verify-full', prepare: false, max: 4, idle_timeout: 20 });
+    sqlClient ??= postgres(process.env.SUPABASE_DB_URL, { ssl: 'verify-full', prepare: false, connect_timeout: 5, max: 4, idle_timeout: 20 });
     return sqlClient;
   }
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL missing");

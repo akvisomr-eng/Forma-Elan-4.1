@@ -1,7 +1,9 @@
 import { ledger } from "./costs.mjs";
 const $ = (s) => document.querySelector(s),
   rp = (n) => "Rp " + n.toLocaleString("id-ID");
-let rows = JSON.parse(localStorage.getItem("fe41-demo") || "[]"),
+const live = document.documentElement.dataset.live === "true";
+$("#print").onclick = () => window.print();
+let rows = live ? [] : JSON.parse(localStorage.getItem("fe41-demo") || "[]"),
   tab = 0,
   token = "",
   url = "";
@@ -25,6 +27,7 @@ $("#login").onsubmit = async (e) => {
     new FormData(e.target),
   );
   e.target.reset();
+  e.target.querySelector("button").disabled = true;
   try {
     const config = await (await fetch("./auth-config")).json();
     const res = await fetch(config.url + "/auth/v1/token?grant_type=password", {
@@ -41,6 +44,7 @@ $("#login").onsubmit = async (e) => {
     render();
   } catch {
     token = "";
+    e.target.querySelector("button").disabled = false;
     error(
       Error(
         "Koneksi gagal. Gunakan server Supabase dan akun anggota proyek aktif.",
@@ -58,7 +62,14 @@ function form(type, title, fields) {
   const f = add($("#actions"), "form");
   add(f, "b", title);
   for (const [key, label, opts] of [
-    ["doc", type === "supplier" ? "Kode pemasok" : "Nomor bukti"],
+    [
+      "doc",
+      type === "supplier"
+        ? "Kode pemasok"
+        : type === "warehouse"
+          ? "Kode gudang"
+          : "Nomor bukti",
+    ],
     ...fields,
   ]) {
     const input = add(
@@ -88,6 +99,7 @@ function form(type, title, fields) {
         if (field.name)
           event[field.name] =
             field.type === "number" ? field.valueAsNumber : field.value.trim();
+      if (live && !token) throw Error("Silakan masuk");
       if (token) rows = await api(event);
       else {
         const next = [
@@ -115,6 +127,9 @@ function form(type, title, fields) {
 }
 function render() {
   const {
+    warehouses,
+    bins,
+    movements,
     suppliers,
     requests,
     orders,
@@ -155,6 +170,8 @@ function render() {
     "Pengadaan",
     "Pemasok",
     "Kontrol anggaran",
+    "Gudang",
+    "Kartu stok",
   ].forEach((label, i) => {
     const b = add($("nav"), "button", label);
     if (i === tab) b.className = "active";
@@ -184,6 +201,8 @@ function render() {
       "PR|Kode|Material|Diminta|PO|Pemasok|Harga|Nilai PO|Diterima|Sisa|Status",
       "Kode pemasok|Nama|Kontak",
       "Kode|Material|Volume awal|Tambahan|Dipesan / diminta|Sisa volume|RAB awal|Plafon|Komitmen|Sisa plafon",
+      "Kode gudang|Lokasi|Kode material|Material|Saldo|Satuan",
+      "Bukti|Gudang|Kode|Masuk|Keluar|Saldo|Satuan",
     ]
       .at(tab)
       .split("|"),
@@ -294,6 +313,48 @@ function render() {
   const price = ["price", "Harga satuan (Rp)", 1],
     qty = ["quantity", "Jumlah", 0.001],
     party = ["party", "Pemasok / penerima"];
+  const locations = warehouses.map((w) => w.code),
+    locationField = ["location", "Gudang", locations];
+  const materials = new Map(lines.map((l) => [l.id, l]));
+  if (tab === 9) {
+    for (const w of warehouses) {
+      const stock = bins.filter((b) => b.location === w.code);
+      if (!stock.length) row([w.code, w.name, "—", "Belum ada mutasi", 0, "—"]);
+      for (const b of stock)
+        row([
+          w.code,
+          w.name,
+          b.id,
+          materials.get(b.id).name,
+          b.balance / 1000,
+          materials.get(b.id).unit,
+        ]);
+    }
+    form("warehouse", "Gudang baru", [["name", "Nama lokasi"]]);
+    if (approved && locations.length > 1 && mat.length)
+      form("transfer", "Transfer langsung dalam proyek", [
+        ["id", "Material", mat],
+        locationField,
+        ["destination", "Gudang tujuan", locations],
+        qty,
+      ]);
+    return;
+  }
+  if (tab === 10) {
+    for (const m of movements)
+      row([
+        m.doc,
+        m.location,
+        m.id,
+        Math.max(m.delta, 0) / 1000,
+        Math.max(-m.delta, 0) / 1000,
+        m.balance / 1000,
+        materials.get(m.id).unit,
+      ]);
+    if (!movements.length)
+      add($("section"), "p", "Belum ada penerimaan atau pemakaian material.");
+    return;
+  }
   if (tab === 8) {
     for (const l of lines.filter((l) => l.category === "Material")) {
       const remaining = Number(
@@ -394,6 +455,7 @@ function render() {
     if (open.length)
       form("delivery", "Penerimaan kredit", [
         ["po", "Nomor PO", open.map((o) => o.po)],
+        locationField,
         qty,
       ]);
     return;
@@ -426,7 +488,11 @@ function render() {
         tab = 6;
         render();
       };
-      form("issue", "Pakai material", [["id", "Kode", mat], qty]);
+      form("issue", "Pakai material", [
+        ["id", "Kode", mat],
+        locationField,
+        qty,
+      ]);
     }
     if (other.length)
       form("service", "Tagihan nonmaterial", [
@@ -437,4 +503,7 @@ function render() {
       ]);
   }
 }
-render();
+if (live) {
+  $("details").open = true;
+  $("#mode").textContent = "Masuk untuk mengakses proyek";
+} else render();
