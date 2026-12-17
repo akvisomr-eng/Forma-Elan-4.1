@@ -41,3 +41,10 @@ Finance memasukkan `bankLine` dengan nomor referensi unik (gunakan awalan BANK- 
 
 ### Impor mutasi
 Di Keuangan → Rekonsiliasi bank, unduh contoh, isi `referensi,tanggal,arah,nominal,keterangan` (UTF-8, koma atau titik koma, tanggal YYYY-MM-DD, Masuk/Keluar, rupiah positif tanpa pemisah). Satu baris fisik per mutasi. Maksimal 100 baris data, berkas 64 KB dan payload JSON 64 KiB. Finance/owner menyimpan satu event `bankImport` setelah meninjau pratinjau. Nomor impor dan referensi setiap baris harus unik terhadap seluruh bukti proyek. Perbaiki seluruh kesalahan lalu kirim ulang; tidak ada simpan sebagian. Pencocokan tetap manual. Sistem tidak mengidentifikasi transaksi sama yang diberi nomor berbeda. Jangan sertakan informasi pribadi. Upgrade server dan klien bersamaan.
+
+## GitHub Pages + Supabase Edge
+Publikasi tetap dalam mode demo jika pemeriksaan gagal.
+
+1. Setelah merge ke main, admin menyimpan `SUPABASE_ACCESS_TOKEN` sebagai GitHub Actions repository secret, tidak di kode atau chat. Jalankan Actions → Deploy ERP Edge and verify access pada main. CLI membundel sumber lokal, termasuk validator dan ledger bersama. Gateway JWT dimatikan karena handler memvalidasi bearer melalui Auth `/user` sebelum akses DB. Origin Pages saja tidak memberikan akses.
+2. Setelah berhasil jalankan kembali workflow Deploy FORMA ELAN to GitHub Pages. `scripts/check-edge.sh` mengharuskan OPTIONS 204, tanpa token 401, token salah 401. Bila gagal, hanya demo yang dipublikasikan. Skrip bukan pengganti pengujian transaksi terautentikasi.
+3. Buat akun email terverifikasi melalui Supabase Auth. Buka erp.html dan pilih proyek. Akun tanpa membership dapat membuat satu organisasi sendiri; nama yang sama tidak memberikan akses ke perusahaan lain. Pengelola harus memberikan membership untuk pengguna tambahan. Uji dua akun terpisah dengan data contoh. Token di memori hilang setelah refresh; masuk ulang jika kedaluwarsa. Data demo tidak diimpor. Pastikan semua situs pada origin GitHub Pages yang sama dipercaya sebelum mengaktifkan data perusahaan.
