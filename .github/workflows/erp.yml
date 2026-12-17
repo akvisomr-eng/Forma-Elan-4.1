@@ -29,3 +29,5 @@ jobs:
           FORMA_API_URL=http://127.0.0.1:8080 node --test tests/*.test.mjs
       - name: Browser checks at desktop and mobile widths
         run: CHROME_BIN=$(which google-chrome) node backend/browser.mjs
+      - name: Test public demo under GitHub Pages repository path
+        run: CHROME_BIN=$(which google-chrome) bash scripts/test-pages.sh
