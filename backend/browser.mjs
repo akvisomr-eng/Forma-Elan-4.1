@@ -91,6 +91,34 @@ try {
   }
   assert.deepEqual(errors, []);
   if (p.url().includes("/Forma-Elan-4.1/")) {
+    const practice = await browser.newPage({
+      viewport: { width: 390, height: 850 },
+    });
+    await practice.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        return type.startsWith("webgl")
+          ? null
+          : original.call(this, type, ...args);
+      };
+    });
+    await practice.goto(new URL("field-survey.html", p.url()).href);
+    await practice.click("#blank");
+    await practice.click("#kit");
+    await practice.click("#exampleKit");
+    assert.equal(await practice.evaluate(() => window.designData()), null);
+    assert.equal(await practice.locator("#library canvas").count(), 32);
+    const snapshot = (selector) =>
+      practice.locator(selector).evaluate((c) => c.toDataURL());
+    const iso = await snapshot("#iso");
+    await practice.click("#explode");
+    assert.notEqual(await snapshot("#iso"), iso);
+    await practice.click("#model");
+    await practice.locator("#viewport canvas:visible").waitFor();
+    assert.match(await practice.locator("#feedback").innerText(), /statis/);
+    await practice.click("#plan");
+    assert.ok(await practice.locator("#drawing").isVisible());
+    await practice.close();
     await click("Direksi");
     await click("Survei desain");
     const studio = p.frameLocator("#studioFrame");
