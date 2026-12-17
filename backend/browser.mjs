@@ -48,15 +48,38 @@ try {
   await click("Kontrak & DP");
   await submit("Penawaran · seluruh", {
     doc: "QT",
+    date: "2026-12-01",
+    validUntil: "2026-12-31",
+    terms: "DP 30%",
     name: "Interior",
     method: "Margin",
     percent: "20",
     discount: "10000",
   });
+  const popup = p.waitForEvent("popup");
+  await click("Pratinjau / PDF");
+  const copy = await popup;
+  await copy.getByText("DP 30%").waitFor();
+  assert.doesNotMatch(
+    await copy.locator("body").innerText(),
+    /HPP|Margin|200.000/,
+  );
+  assert.ok((await copy.pdf({ format: "A4" })).length > 1000);
+  await copy.close();
   await click("Siapkan SPK");
   const spk = p.locator("form").filter({ hasText: "Kontrak / SPK" });
   assert.equal(await spk.locator("[name=amount]").inputValue(), "240000");
   assert.equal(await spk.locator("[name=quotation]").inputValue(), "QT");
+  await submit("Kontrak / SPK", { doc: "SPK1" });
+  await click("Operasi");
+  await click("Workshop");
+  await submit("Perintah kerja workshop", {
+    doc: "WO1",
+    name: "Kabinet",
+    lead: "Tim A",
+    date: "2027-01-10",
+  });
+  await submit("Progres WO1", { doc: "START", reason: "Mulai" });
   await click("Operasi");
   await submit("Daftar regu", { doc: "G", name: "Bata", price: "100000" });
   await click("Upah");
@@ -104,7 +127,7 @@ try {
         assert.equal(await p.locator("h1").innerText(), label);
       }
     }
-    assert.equal(count, 30);
+    assert.equal(count, 31);
     console.log(size, count);
   }
   assert.deepEqual(errors, []);

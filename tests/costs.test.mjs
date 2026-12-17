@@ -701,3 +701,38 @@ test("estimate separates markup from target margin; discounts and contracts pres
   assert.throws(() => ledger([...events, { ...spk, amount: 123 }]));
   assert.throws(() => ledger([...events, spk, { ...spk, doc: "S2" }]));
 });
+test("workshop requires SPK and QC including repeat inspection after repairs", () => {
+  const wo = {
+    type: "workOrder",
+    doc: "WO",
+    contract: "SPK",
+    name: "Pintu",
+    lead: "A",
+    date: "2027-01-01",
+  };
+  assert.throws(() => ledger([...base, wo]));
+  assert.throws(() => ledger([...signed, { ...wo, date: "2027-02-30" }]));
+  const history = [...signed, wo];
+  const stage = (s) => ({
+    type: "workStage",
+    order: "WO",
+    doc: "S" + history.length,
+    stage: s,
+    reason: "Catatan",
+  });
+  for (const s of [
+    "Produksi",
+    "Pemeriksaan QC",
+    "Perbaikan",
+    "Pemeriksaan QC",
+    "Lolos QC",
+  ]) {
+    assert.throws(() => ledger([...history, stage("Selesai")]));
+    history.push(stage(s));
+  }
+  history.push(stage("Selesai"));
+  const result = ledger(history);
+  assert.equal(result.jobs[0].history.length, 6);
+  assert.equal(result.journal.length, 0);
+  assert.throws(() => ledger([...history, stage("Produksi")]));
+});
