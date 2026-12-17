@@ -25,6 +25,23 @@ function round(n, d) {
 export function planAmount({ volume, factor, price }) {
   return round(qty(volume) * qty(factor) * BigInt(money(price)), 1000000n);
 }
+export const nextStages = {
+  Terjadwal: ["Produksi"],
+  Produksi: ["Pemeriksaan QC"],
+  "Pemeriksaan QC": ["Perbaikan", "Lolos QC"],
+  Perbaikan: ["Pemeriksaan QC"],
+  "Lolos QC": ["Selesai"],
+  Selesai: [],
+};
+function validDay(v) {
+  text(v);
+  check(
+    /^20\d{2}-\d{2}-\d{2}$/.test(v) &&
+      Number.isFinite(Date.parse(v)) &&
+      new Date(v).toISOString().slice(0, 10) === v,
+    "Tanggal tidak valid",
+  );
+}
 // Only enforce new purchasing caps on append: old documents remain replayable.
 export function ledger(events, { validateAppend = false } = {}) {
   const issues = new Map(),
@@ -80,6 +97,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     docs = new Set(),
     bills = new Map(),
     journal = [];
+  const jobs = new Map();
   const quotations = new Map();
   const customers = new Map(),
     contracts = new Map(),
@@ -356,13 +374,55 @@ export function ledger(events, { validateAppend = false } = {}) {
       customers.set(doc, { code: doc, party: e.party, contact: e.contact });
       continue;
     }
+    if (type === "workOrder") {
+      const c = contracts.get(e.contract);
+      check(c, "SPK tidak ditemukan");
+      text(e.name);
+      text(e.lead);
+      validDay(e.date);
+      jobs.set(doc, {
+        doc,
+        contract: c.doc,
+        party: c.party,
+        name: e.name,
+        lead: e.lead,
+        date: e.date,
+        status: "Terjadwal",
+        history: [],
+      });
+      continue;
+    }
+    if (type === "workStage") {
+      const job = jobs.get(e.order);
+      check(
+        job && nextStages[job.status].includes(e.stage),
+        "Tahap workshop tidak valid",
+      );
+      text(e.reason);
+      job.history.push({ doc, stage: e.stage, reason: e.reason });
+      job.status = e.stage;
+      continue;
+    }
     if (type === "quotation") {
+      if (
+        e.date !== undefined ||
+        e.validUntil !== undefined ||
+        e.terms !== undefined
+      ) {
+        validDay(e.date);
+        validDay(e.validUntil);
+        check(e.date <= e.validUntil, "Masa berlaku sebelum tanggal penawaran");
+        text(e.terms);
+      }
       const customer = customers.get(e.customer);
       check(approved && customer, "Sahkan RAB dan pilih pelanggan");
       text(e.name);
       const result = productionPrice(lines.values(), e);
       check(result.profit >= 0, "Harga penawaran di bawah estimasi biaya");
       quotations.set(doc, {
+        date: e.date,
+        validUntil: e.validUntil,
+        terms: e.terms,
         doc,
         customer: e.customer,
         party: customer.party,
@@ -1032,6 +1092,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     report: financialReport(balances),
     counts: [...counts.values()],
     issues: [...issues.values()],
+    jobs: [...jobs.values()],
     quotations: [...quotations.values()],
     customers: [...customers.values()],
     contracts: [...contracts.values()],

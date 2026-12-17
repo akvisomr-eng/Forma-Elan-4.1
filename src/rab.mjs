@@ -1,5 +1,6 @@
 import {
   materialNeeds,
+  nextStages,
   productionPrice,
   packageOptions,
   matchingQuotes,
@@ -183,7 +184,7 @@ function form(type, title, fields) {
       Array.isArray(opts) ? "select" : "input",
     );
     input.name = key;
-    if (key === "date") input.type = "date";
+    if (key === "date" || key === "validUntil") input.type = "date";
     if (key === "period") input.type = "month";
     input.required = true;
     if (Array.isArray(opts)) opts.forEach((v) => add(input, "option", v));
@@ -334,6 +335,44 @@ function bankImport() {
     }
   };
 }
+function customerCopy(q) {
+  const win = window.open("", "_blank");
+  if (!win) return error(Error("Izinkan pop-up untuk mencetak penawaran."));
+  win.opener = null;
+  const d = win.document;
+  d.title = `Penawaran ${q.doc} · Forma Elan`;
+  d.documentElement.lang = "id";
+  add(
+    d.head,
+    "style",
+    `@page{size:A4;margin:20mm}body{font:15px/1.55 system-ui;color:#173d35;max-width:720px;margin:40px auto;padding:20px;overflow-wrap:anywhere}header,footer,article{display:flex;justify-content:space-between;gap:20px}header{border-bottom:3px solid;padding-bottom:16px;letter-spacing:2px}h1{font:36px Georgia;margin:40px 0 8px}article{border-bottom:1px solid #aac1b9;padding:12px 0}article:last-of-type{font-weight:bold;font-size:19px;border-bottom:3px solid}footer{margin-top:52px;break-inside:avoid}footer div{width:42%;padding-bottom:80px;border-bottom:1px solid}button{padding:12px 16px;background:#205646;color:white;border:none;border-radius:8px;margin-bottom:30px}@media print{button{display:none}body{margin:0;padding:0}}`,
+  );
+  add(d.body, "button", "Cetak / Simpan PDF").onclick = () => win.print();
+  const head = add(d.body, "header");
+  add(head, "strong", "FORMA ELAN");
+  add(head, "span", q.doc);
+  add(d.body, "h1", "Penawaran harga");
+  if (q.date)
+    add(d.body, "p", `Tanggal ${q.date} · Berlaku sampai ${q.validUntil}`);
+  add(d.body, "h3", "Kepada Yth. " + q.party);
+  add(d.body, "p", "Lingkup pekerjaan: " + q.name);
+  for (const [label, value] of [
+    ["Harga bruto", q.gross],
+    ["Diskon", q.discount],
+    ["Total sebelum pajak", q.amount],
+  ]) {
+    const line = add(d.body, "article");
+    add(line, "span", label);
+    add(line, "strong", rp(value));
+  }
+  if (q.terms) {
+    add(d.body, "h3", "Ketentuan pembayaran");
+    add(d.body, "p", q.terms);
+  }
+  const foot = add(d.body, "footer");
+  add(foot, "div", "Hormat kami, Forma Elan");
+  add(foot, "div", "Persetujuan pelanggan");
+}
 function render() {
   const events = rows.map((r) => r.payload),
     state = ledger(events),
@@ -447,6 +486,7 @@ function render() {
     "Tutup periode",
     "Rekonsiliasi bank",
     "Survei desain",
+    "Workshop",
   ];
   $("h1").textContent = labels[tab];
   const groups = {
@@ -454,7 +494,7 @@ function render() {
     Anggaran: [0, 8],
     Logistik: [7, 6, 1, 9, 10, 11, 12],
     Komersial: [13, 14, 15],
-    Operasi: [23, 24, 25],
+    Operasi: [23, 24, 25, 30],
     Keuangan: [4, 26, 16, 2, 17, 5, 18, 19, 28, 20, 27, 3],
   };
   const active = Object.keys(groups).find((g) => groups[g].includes(tab));
@@ -523,6 +563,7 @@ function render() {
       "Bulan|Bukti|Urutan|Pendapatan|Realisasi|Hasil|Kas neto|Catatan",
       "Tanggal|Ref. bank|Keterangan|Arah|Nilai|Bukti jurnal|Status|Bukti kontrol|Impor",
       "Revisi|Ruang|Petugas|Ukuran (m)|Objek|Cat|Aksi",
+      "WO|SPK|Pelanggan|Paket|Penanggung jawab|Target|Status",
     ]
       .at(tab)
       .split("|"),
@@ -1470,6 +1511,45 @@ function render() {
     );
     return;
   }
+  if (tab === 30) {
+    if (!contracts.length)
+      add(
+        $("#actions"),
+        "p",
+        "Daftarkan SPK di Komersial → Kontrak & DP dahulu.",
+      );
+    else
+      form("workOrder", "Perintah kerja workshop", [
+        ["contract", "SPK", contracts.map((c) => c.doc)],
+        ["name", "Paket pekerjaan"],
+        ["lead", "Penanggung jawab"],
+        ["date", "Target selesai"],
+      ]);
+    for (const job of state.jobs) {
+      row([
+        job.doc,
+        job.contract,
+        job.party,
+        job.name,
+        job.lead,
+        job.date,
+        job.status,
+      ]);
+      const options = nextStages[job.status];
+      if (options.length) {
+        form("workStage", `Progres ${job.doc} · ${job.name}`, [
+          ["order", "Perintah kerja", [job.doc]],
+          ["stage", "Tahap berikutnya", options],
+          ["reason", "Catatan / bukti pemeriksaan"],
+        ]);
+      }
+      const history = add($("#actions"), "details");
+      add(history, "summary", `${job.doc} · ${job.status} · riwayat`);
+      for (const h of job.history)
+        add(history, "p", `${h.doc} · ${h.stage} · ${h.reason}`);
+    }
+    return;
+  }
   if (tab === 13) {
     customers.forEach((c) => row([c.code, c.party, c.contact]));
     form("customer", "Pelanggan proyek", [
@@ -1486,6 +1566,9 @@ function render() {
         [
           ["customer", "Kode pelanggan", customers.map((c) => c.code)],
           ["name", "Lingkup pekerjaan"],
+          ["date", "Tanggal penawaran"],
+          ["validUntil", "Berlaku sampai"],
+          ["terms", "Ketentuan pembayaran"],
           ["overhead", "Biaya tambahan di luar RAB (Rp)", 1],
           ["method", "Metode", ["Markup", "Margin"]],
           ["percent", "Persentase sebelum diskon", 0.01],
@@ -1546,6 +1629,7 @@ function render() {
         "b",
         `Harga jual ${rp(q.amount)} · Margin ${q.margin.toFixed(2)}%`,
       );
+      add(box, "button", "Pratinjau / PDF").onclick = () => customerCopy(q);
       add(box, "button", "Unduh penawaran").onclick = () => {
         const a = document.createElement("a");
         a.download = "Penawaran-" + q.doc + ".txt";
@@ -1555,6 +1639,12 @@ function render() {
               [
                 "FORMA ELAN · PENAWARAN",
                 `Nomor: ${q.doc}`,
+                ...(q.date
+                  ? [
+                      `Tanggal: ${q.date} · Berlaku sampai ${q.validUntil}`,
+                      `Ketentuan: ${q.terms}`,
+                    ]
+                  : []),
                 `Kepada: ${q.party}`,
                 `Lingkup: ${q.name}`,
                 `Harga bruto: ${rp(q.gross)}`,
