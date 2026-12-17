@@ -1,5 +1,6 @@
 import {
   materialNeeds,
+  productionPrice,
   packageOptions,
   matchingQuotes,
   nestPanels,
@@ -1478,6 +1479,108 @@ function render() {
     return;
   }
   if (tab === 14) {
+    if (approved && customers.length) {
+      const f = form(
+        "quotation",
+        "Penawaran · seluruh RAB disahkan (sebelum pajak)",
+        [
+          ["customer", "Kode pelanggan", customers.map((c) => c.code)],
+          ["name", "Lingkup pekerjaan"],
+          ["overhead", "Biaya tambahan di luar RAB (Rp)", 1],
+          ["method", "Metode", ["Markup", "Margin"]],
+          ["percent", "Persentase sebelum diskon", 0.01],
+          ["discount", "Diskon (Rp)", 1],
+        ],
+      );
+      const field = (k) => f.elements.namedItem(k);
+      for (const k of ["overhead", "percent", "discount"]) {
+        field(k).min = "0";
+        field(k).value = "0";
+      }
+      const result = add(f, "div");
+      f.oninput = () => {
+        result.replaceChildren();
+        try {
+          const q = productionPrice(lines, {
+            overhead: field("overhead").valueAsNumber,
+            method: field("method").value,
+            percent: field("percent").valueAsNumber,
+            discount: field("discount").valueAsNumber,
+          });
+          for (const [label, value] of Object.entries(q.categories))
+            if (value) add(result, "div", `${label}: ${rp(value)}`);
+          add(
+            result,
+            "p",
+            `RAB awal ${rp(q.direct)} · Estimasi HPP ${rp(q.cost)} · Bruto ${rp(q.gross)}`,
+          );
+          add(result, "strong", `Harga jual ${rp(q.amount)}`);
+          add(
+            result,
+            "p",
+            `Laba ${rp(q.profit)} · Margin setelah diskon ${q.margin.toFixed(2)}%`,
+          );
+          if (q.profit < 0)
+            add(result, "b", "Harga di bawah estimasi biaya. Kurangi diskon.");
+        } catch (err) {
+          add(result, "p", err.message);
+        }
+      };
+      f.oninput();
+      add(
+        f,
+        "small",
+        "Tidak termasuk tambahan plafon atau pajak. Jangan ulangi biaya yang sudah ada di RAB. Penawaran tidak membuat jurnal.",
+      );
+    }
+    for (const q of state.quotations) {
+      const box = add($("#actions"), "div");
+      add(box, "h3", `${q.doc} · ${q.party}`);
+      add(
+        box,
+        "p",
+        `${q.name} · HPP estimasi ${rp(q.cost)} · ${q.method} ${q.percent}% · Diskon ${rp(q.discount)}`,
+      );
+      add(
+        box,
+        "b",
+        `Harga jual ${rp(q.amount)} · Margin ${q.margin.toFixed(2)}%`,
+      );
+      add(box, "button", "Unduh penawaran").onclick = () => {
+        const a = document.createElement("a");
+        a.download = "Penawaran-" + q.doc + ".txt";
+        a.href = URL.createObjectURL(
+          new Blob(
+            [
+              [
+                "FORMA ELAN · PENAWARAN",
+                `Nomor: ${q.doc}`,
+                `Kepada: ${q.party}`,
+                `Lingkup: ${q.name}`,
+                `Harga bruto: ${rp(q.gross)}`,
+                `Diskon: ${rp(q.discount)}`,
+                `Total sebelum pajak: ${rp(q.amount)}`,
+              ].join("\r\n"),
+            ],
+            { type: "text/plain;charset=utf-8" },
+          ),
+        );
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      };
+      if (q.contract) add(box, "p", "SPK: " + q.contract);
+      else
+        add(box, "button", "Siapkan SPK").onclick = () => {
+          const contract = Array.from(
+            $("#actions").querySelectorAll("form"),
+          ).find((el) => el.elements.namedItem("quotation"));
+          for (const key of ["customer", "name", "amount", "quotation"])
+            contract.elements.namedItem(key).value =
+              key === "quotation" ? q.doc : q[key];
+          contract.elements.namedItem("doc").focus();
+        };
+    }
+
     contracts.forEach((c) =>
       row([
         c.doc,
@@ -1490,13 +1593,18 @@ function render() {
         rp(c.received),
       ]),
     );
-    if (approved && customers.length)
-      form("contract", "Kontrak / SPK", [
+    if (approved && customers.length) {
+      const spk = form("contract", "Kontrak / SPK", [
         ["customer", "Kode pelanggan", customers.map((c) => c.code)],
         ["name", "Lingkup pekerjaan"],
         amount,
       ]);
-    else
+      const ref = add(
+        add(spk, "label", "Ref. penawaran (kosong untuk SPK manual)"),
+        "input",
+      );
+      ref.name = "quotation";
+    } else
       add(
         $("section"),
         "p",

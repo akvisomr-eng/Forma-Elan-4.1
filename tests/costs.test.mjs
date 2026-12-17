@@ -656,3 +656,48 @@ test("supplier packaging rounds net deficit up exactly and separates approval ga
   for (const packSize of [0, -1, 2.1234567])
     assert.throws(() => ledger([...events.slice(0, -1), { ...q, packSize }]));
 });
+import { productionPrice } from "../src/costs.mjs";
+test("estimate separates markup from target margin; discounts and contracts preserve quote", () => {
+  const q = {
+    type: "quotation",
+    doc: "Q",
+    customer: "C",
+    name: "Interior",
+    overhead: 400000,
+    method: "Markup",
+    percent: 20,
+    discount: 50000,
+  };
+  const events = [
+    ...base,
+    { type: "customer", doc: "C", party: "Toko", contact: "Admin" },
+    q,
+  ];
+  const s = ledger(events);
+  assert.equal(s.quotations[0].amount, 1150000);
+  assert.equal(s.quotations[0].cost, 1000000);
+  assert.equal(s.quotations[0].profit, 150000);
+  assert.equal(s.journal.length, 0);
+  assert.equal(
+    productionPrice(s.lines, { ...q, method: "Margin" }).amount,
+    1200000,
+  );
+  for (const patch of [
+    { method: "Margin", percent: 100 },
+    { percent: -1 },
+    { discount: 250000 },
+    { overhead: -2 },
+  ])
+    assert.throws(() => ledger([...events.slice(0, -1), { ...q, ...patch }]));
+  const spk = {
+    type: "contract",
+    doc: "S",
+    customer: "C",
+    name: q.name,
+    amount: 1150000,
+    quotation: "Q",
+  };
+  assert.equal(ledger([...events, spk]).quotations[0].contract, "S");
+  assert.throws(() => ledger([...events, { ...spk, amount: 123 }]));
+  assert.throws(() => ledger([...events, spk, { ...spk, doc: "S2" }]));
+});

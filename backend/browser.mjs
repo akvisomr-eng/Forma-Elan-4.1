@@ -39,6 +39,24 @@ try {
     factor: "1",
   });
   await submit("Persetujuan", { doc: "OK" });
+  await click("Komersial");
+  await submit("Pelanggan proyek", {
+    doc: "CUST",
+    party: "Studio",
+    contact: "Admin",
+  });
+  await click("Kontrak & DP");
+  await submit("Penawaran · seluruh", {
+    doc: "QT",
+    name: "Interior",
+    method: "Margin",
+    percent: "20",
+    discount: "10000",
+  });
+  await click("Siapkan SPK");
+  const spk = p.locator("form").filter({ hasText: "Kontrak / SPK" });
+  assert.equal(await spk.locator("[name=amount]").inputValue(), "240000");
+  assert.equal(await spk.locator("[name=quotation]").inputValue(), "QT");
   await click("Operasi");
   await submit("Daftar regu", { doc: "G", name: "Bata", price: "100000" });
   await click("Upah");
