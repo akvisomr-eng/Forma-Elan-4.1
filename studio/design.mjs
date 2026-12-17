@@ -626,6 +626,29 @@ function editObject() {
     memo: i.note || "",
   };
   for (const [id, value] of Object.entries(values)) $(id).value = value;
+  const cabinet = ["counter", "wardrobe"].includes(i.key);
+  const model = library[i.key];
+  const isPanel =
+    model?.shape === "panel" &&
+    ["Panel & struktur", "Pintu & laci"].includes(model.category);
+  const axis = isPanel
+    ? ["ow", "od", "oh"][model.size.indexOf(Math.min(...model.size))]
+    : null;
+  $("gaugeBox").hidden = $("gaugeBox").disabled = !(cabinet || axis);
+  $("doorLabel").hidden = $("backLabel").hidden = !cabinet;
+  $("gaugeLabel").textContent = cabinet ? "Bodi" : "Panel";
+  $("bodyMM").value = axis ? values[axis] : (i.bodyMM ?? 18);
+  $("doorMM").value = i.doorMM ?? 18;
+  $("backMM").value = i.backMM ?? 6;
+  $("gaugeHint").textContent = cabinet
+    ? "Dimensi luar tetap. Tebal diterapkan ke spesifikasi RAB dan daftar panel."
+    : "Tebal mengubah dimensi fisik panel. Periksa celah dan sambungan.";
+  for (const key of ["ow", "od", "oh"]) $(key).oninput = null;
+  $("bodyMM").oninput = null;
+  if (axis) {
+    $(axis).oninput = () => ($("bodyMM").value = $(axis).value);
+    $("bodyMM").oninput = () => ($(axis).value = $("bodyMM").value);
+  }
   editor.showModal();
   $("objectForm").onsubmit = (e) => {
     e.preventDefault();
@@ -644,6 +667,16 @@ function editObject() {
     if ($("tint").value !== values.tint) next.color = $("tint").value;
     if ($("sheen").value !== values.sheen) next.finish = $("sheen").value;
     const fail = (t) => ($("objectError").textContent = t);
+    if (cabinet) {
+      for (const id of ["bodyMM", "doorMM", "backMM"])
+        next[id] = $(id).valueAsNumber;
+      if (
+        2 * next.bodyMM >=
+          1000 * Math.min(next.h, next.rotated ? next.d : next.w) ||
+        next.doorMM + next.backMM >= 1000 * (next.rotated ? next.w : next.d)
+      )
+        return fail("Bahan terlalu tebal untuk dimensi kabinet.");
+    }
     if (!next.name) return fail("Isi nama objek.");
     if (next.h + next.lift > room.h + 1e-7)
       return fail("Tinggi dan elevasi melebihi plafon.");

@@ -248,3 +248,60 @@ test("door hardware stays anchored, rejects overlap and counts in BOQ", () => {
   });
   assert.equal(lines.find((l) => l.name === "Handle horizontal").volume, 1);
 });
+import { cabinetPanels as panels } from "../src/costs.mjs";
+test("final design creates a single unpriced RAB draft and carries thickness through pricing", () => {
+  const design = {
+    room,
+    paint: "#abcdef",
+    fabric: "#abcabc",
+    items: [{ ...fit("counter", room), bodyMM: 15, doorMM: 21, backMM: 9 }],
+  };
+  const payload = {
+    surveyor: "Tim",
+    room: { roomName: "Kamar", width: 3, length: 4, height: 2.8 },
+    brief: {},
+    design,
+  };
+  const events = [
+    { type: "surveyDesign", doc: "D", payload },
+    { type: "surveyFinal", doc: "F", source: "D" },
+  ];
+  const state = ledger(events);
+  assert.equal(state.drafts.length, 1);
+  assert.equal(state.budget, 0);
+  assert.deepEqual(
+    panels(design).map((r) => r[3]),
+    [15, 15, 9, 21],
+  );
+  const items = state.drafts[0].items;
+  assert.ok(items.some((l) => l.name.includes("bodi 15 mm")));
+  assert.throws(() => ledger([...events, { ...events[1], doc: "F2" }]));
+  assert.throws(
+    () => ledger([...events, { type: "approve", doc: "A" }]),
+    /harga/,
+  );
+  const priced = ledger([
+    ...events,
+    {
+      type: "surveyPlan",
+      doc: "P",
+      recipe: "cabinet-v2",
+      source: "D",
+      rates: items.map(() => ({ price: 1000, factor: 1 })),
+    },
+  ]);
+  assert.ok(priced.budget > 0);
+  assert.equal(priced.drafts.length, 0);
+  assert.equal(
+    ledger([...events, { type: "cancelFinal", doc: "C", source: "D" }]).drafts
+      .length,
+    0,
+  );
+  design.items = [fit("door", room, undefined, true)];
+  assert.equal(panels(design)[0][3], 18);
+  assert.ok(
+    surveyBoq(payload, "cabinet-v2").some((l) =>
+      l.name.includes("Panel 18 mm"),
+    ),
+  );
+});

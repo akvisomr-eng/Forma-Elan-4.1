@@ -638,6 +638,245 @@ function render() {
   const method = ["method", "Metode", ["Bank", "Kas"]],
     amount = ["amount", "Nilai (Rp)", 1];
   const period = ["period", "Bulan (YYYY-MM)"];
+  function preview(panel, source, p, index, recipe = "unit") {
+    panel.replaceChildren();
+    add(panel, "h3", `BOQ · ${p.room.roomName} · revisi ${index + 1}`);
+    add(
+      panel,
+      "p",
+      "Luas bruto tanpa pengurangan bukaan. Cat dihitung per m². Periksa ukuran dan koefisien termasuk susut. Impor menambah anggaran, bukan mengganti baris lama.",
+    );
+    const missing = p.design.items.filter((i) => !i.material).length;
+    if (missing)
+      add(
+        panel,
+        "p",
+        `Periksa spesifikasi: ${missing} objek belum memiliki bahan utama. Pastikan sebelum mengisi harga.`,
+      );
+    const locked =
+      approved ||
+      rows.some(
+        (r) => r.payload.type === "surveyPlan" && r.payload.source === source,
+      );
+    const f = add(panel, "form");
+    if (cabinetPanels(p.design).length) {
+      const toggle = add(
+        panel,
+        "button",
+        recipe === "unit"
+          ? "Urai lemari & kitchen set menjadi bahan"
+          : "Kembali ke harga per unit",
+      );
+      panel.insertBefore(toggle, f);
+      toggle.hidden = tab === 0;
+      toggle.onclick = () => {
+        if (
+          f.querySelector("input:valid") &&
+          [...f.querySelectorAll("input")].some(
+            (el) => el.value !== el.defaultValue,
+          ) &&
+          !confirm(
+            "Ganti metode dan hapus harga serta koefisien yang sudah diisi?",
+          )
+        )
+          return;
+        preview(
+          panel,
+          source,
+          p,
+          index,
+          recipe === "unit" ? "cabinet-v2" : "unit",
+        );
+      };
+      if (recipe === "cabinet-v2") {
+        const details = add(panel, "details");
+        panel.insertBefore(details, f);
+        const parts = cabinetPanels(p.design);
+        const warnings = parts.filter((r) => r[7] !== "Muat sendiri").length;
+        add(
+          details,
+          "summary",
+          `Daftar panel bruto · ${warnings} baris perlu ditinjau`,
+        );
+        add(
+          details,
+          "p",
+          "Ukuran dalam mm, dibulatkan. Cek tiap panel terhadap lembar 1220 × 2440 dengan rotasi. Tidak menghitung arah serat, celah, tebal sambungan, mata gergaji atau top table. Bukan instruksi potong final.",
+        );
+        const headings = [
+          "Objek",
+          "Jenis",
+          "Panel",
+          "Tebal mm",
+          "Jumlah",
+          "A mm",
+          "B mm",
+          "Cek lembar",
+        ];
+        if (parts.some((r) => r.length > 8)) {
+          headings.push("Spesifikasi");
+          for (const r of parts) if (r.length === 8) r.push("");
+        }
+        const wrap = add(details, "div");
+        wrap.style.overflowX = "auto";
+        const grid = add(wrap, "table");
+        const sim = add(details, "details");
+        add(sim, "summary", "Simulasi susunan lembar");
+        add(
+          sim,
+          "p",
+          "Lembar 1220 × 2440 mm. Sisa bruto termasuk jalur potong. Pintu dipisahkan dari bodi. Perkiraan, bukan pola optimal atau pesanan pembelian.",
+        );
+        const gap = add(add(sim, "label", "Lebar potong (mm)"), "input");
+        gap.type = "number";
+        gap.min = 0;
+        gap.max = 20;
+        gap.value = 3;
+        const rotation = add(add(sim, "label", "Izinkan rotasi 90°"), "input");
+        rotation.type = "checkbox";
+        rotation.checked = true;
+        const result = add(sim, "div");
+        function recalc() {
+          result.replaceChildren();
+          if (!gap.value || !gap.checkValidity()) {
+            add(result, "p", "Isi bilangan bulat 0–20 mm");
+            return;
+          }
+          const { sheets, pending } = nestPanels(
+            parts,
+            gap.valueAsNumber,
+            rotation.checked,
+          );
+          add(
+            result,
+            "b",
+            `${pending.length ? "Estimasi parsial" : "Estimasi"}: ${sheets.length} lembar · ${pending.reduce((n, p) => n + p.count, 0)} panel belum tertata`,
+          );
+          for (const p of pending)
+            add(
+              result,
+              "p",
+              `#${p.object} ${p.part}: ${p.count} × ${p.w}×${p.h} mm — tinjau ukuran atau rotasi`,
+            );
+          sheets.forEach((s, i) => {
+            const group = add(result, "details");
+            add(
+              group,
+              "summary",
+              `${i + 1}. ${s.stock} · ${s.cuts.length} panel · sisa bruto ${(s.unused / 1e6).toFixed(3)} m²`,
+            );
+            const canvas = add(group, "canvas");
+            canvas.width = 305;
+            canvas.height = 610;
+            canvas.style.cssText = "max-width:100%;height:auto;background:#eee";
+            const ctx = canvas.getContext("2d");
+            s.cuts.forEach((c, j) => {
+              ctx.fillStyle = j % 2 ? "#345a60" : "#82542d";
+              ctx.fillRect(c.x / 4, c.y / 4, c.w / 4, c.h / 4);
+              ctx.fillStyle = "#fff";
+              ctx.fillText(String(j + 1), c.x / 4 + 3, c.y / 4 + 12);
+              add(
+                group,
+                "p",
+                `${j + 1}. #${c.object} ${c.part} · ${c.w}×${c.h} mm · X ${c.x}, Y ${c.y}`,
+              );
+            });
+          });
+        }
+        sim.oninput = recalc;
+        recalc();
+        for (const values of [headings, ...parts]) {
+          const tr = add(grid, "tr");
+          for (const value of values)
+            add(tr, values === headings ? "th" : "td", value);
+        }
+        add(details, "button", "Unduh CSV panel").onclick = () => {
+          const csv = [headings, ...parts].map((r) => r.join(";")).join("\r\n");
+          const a = document.createElement("a");
+          a.download = `panel-bruto-revisi-${index + 1}.csv`;
+          a.href = URL.createObjectURL(
+            new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
+          );
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        };
+      }
+      if (recipe === "cabinet-v2")
+        add(
+          f,
+          "p",
+          "Estimasi bruto, bukan daftar potong. Bodi: dua sisi, atas dan bawah. Pintu maks. 60 cm, 1 handle, 2 engsel (4 jika tinggi > 1,5 m). Edging keliling pintu. Top table khusus kitchen set. Belum termasuk rak, sekat, laci, upah dan susut.",
+        );
+    }
+    const inputs = surveyBoq(p, recipe).map((l) => {
+      const box = add(f, "div");
+      add(box, "b", `${l.name} · ${l.volume} ${l.unit}`);
+      function number(label, min) {
+        const el = add(add(box, "label", label), "input");
+        el.type = "number";
+        el.step = el.min = min;
+        el.required = true;
+        return el;
+      }
+      const factor = number("Koefisien", "0.001");
+      factor.defaultValue = "1";
+      const price = number("Rp / " + l.unit, "1");
+      return { factor, price, volume: l.volume };
+    });
+    const total = add(f, "strong", "Isi harga satuan");
+    f.oninput = () => {
+      try {
+        total.textContent =
+          "Total " +
+          rp(
+            inputs.reduce(
+              (n, i) =>
+                n +
+                planAmount({
+                  volume: i.volume,
+                  factor: i.factor.valueAsNumber,
+                  price: i.price.valueAsNumber,
+                }),
+              0,
+            ),
+          );
+      } catch {
+        total.textContent = "Lengkapi harga dan koefisien yang valid";
+      }
+    };
+    if (locked) {
+      add(f, "p", "RAB terkunci atau revisi sudah diimpor.");
+      f.onsubmit = (e) => e.preventDefault();
+    } else {
+      const submit = add(
+        f,
+        "button",
+        tab === 0 ? "Simpan harga draf RAB" : "Tambahkan semua ke RAB",
+      );
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        try {
+          await save({
+            type: "surveyPlan",
+            recipe,
+            source,
+            doc: "BOQ-" + crypto.randomUUID(),
+            rates: inputs.map(({ factor, price }) => ({
+              factor: factor.valueAsNumber,
+              price: price.valueAsNumber,
+            })),
+          });
+          render();
+          $("output").textContent = "Komponen tersimpan di Anggaran.";
+        } catch (err) {
+          error(err);
+          submit.disabled = false;
+        }
+      };
+    }
+    if (tab === 29) panel.scrollIntoView();
+  }
   if (tab === 29) {
     const frame = add($("#actions"), "iframe");
     frame.id = "studioFrame";
@@ -646,233 +885,6 @@ function render() {
     frame.allow = "camera; xr-spatial-tracking";
     frame.style.cssText = "width:100%;height:82vh;border:0";
     const panel = add($("#actions"), "div");
-    function preview(source, p, index, recipe = "unit") {
-      panel.replaceChildren();
-      add(panel, "h3", `BOQ · ${p.room.roomName} · revisi ${index + 1}`);
-      add(
-        panel,
-        "p",
-        "Luas bruto tanpa pengurangan bukaan. Cat dihitung per m². Periksa ukuran dan koefisien termasuk susut. Impor menambah anggaran, bukan mengganti baris lama.",
-      );
-      const locked =
-        approved ||
-        rows.some(
-          (r) => r.payload.type === "surveyPlan" && r.payload.source === source,
-        );
-      const f = add(panel, "form");
-      if (p.design.items.some((i) => ["wardrobe", "counter"].includes(i.key))) {
-        const toggle = add(
-          panel,
-          "button",
-          recipe === "unit"
-            ? "Urai lemari & kitchen set menjadi bahan"
-            : "Kembali ke harga per unit",
-        );
-        panel.insertBefore(toggle, f);
-        toggle.onclick = () => {
-          if (
-            f.querySelector("input:valid") &&
-            [...f.querySelectorAll("input")].some(
-              (el) => el.value !== el.defaultValue,
-            ) &&
-            !confirm(
-              "Ganti metode dan hapus harga serta koefisien yang sudah diisi?",
-            )
-          )
-            return;
-          preview(source, p, index, recipe === "unit" ? "cabinet-v1" : "unit");
-        };
-        if (recipe === "cabinet-v1") {
-          const details = add(panel, "details");
-          panel.insertBefore(details, f);
-          const parts = cabinetPanels(p.design);
-          const warnings = parts.filter((r) => r[7] !== "Muat sendiri").length;
-          add(
-            details,
-            "summary",
-            `Daftar panel bruto · ${warnings} baris perlu ditinjau`,
-          );
-          add(
-            details,
-            "p",
-            "Ukuran dalam mm, dibulatkan. Cek tiap panel terhadap lembar 1220 × 2440 dengan rotasi. Tidak menghitung arah serat, celah, tebal sambungan, mata gergaji atau top table. Bukan instruksi potong final.",
-          );
-          const headings = [
-            "Objek",
-            "Jenis",
-            "Panel",
-            "Tebal mm",
-            "Jumlah",
-            "A mm",
-            "B mm",
-            "Cek lembar",
-          ];
-          if (parts.some((r) => r.length > 8)) {
-            headings.push("Spesifikasi");
-            for (const r of parts) if (r.length === 8) r.push("");
-          }
-          const wrap = add(details, "div");
-          wrap.style.overflowX = "auto";
-          const grid = add(wrap, "table");
-          const sim = add(details, "details");
-          add(sim, "summary", "Simulasi susunan lembar");
-          add(
-            sim,
-            "p",
-            "Lembar 1220 × 2440 mm. Sisa bruto termasuk jalur potong. Pintu dipisahkan dari bodi. Perkiraan, bukan pola optimal atau pesanan pembelian.",
-          );
-          const gap = add(add(sim, "label", "Lebar potong (mm)"), "input");
-          gap.type = "number";
-          gap.min = 0;
-          gap.max = 20;
-          gap.value = 3;
-          const rotation = add(
-            add(sim, "label", "Izinkan rotasi 90°"),
-            "input",
-          );
-          rotation.type = "checkbox";
-          rotation.checked = true;
-          const result = add(sim, "div");
-          function recalc() {
-            result.replaceChildren();
-            if (!gap.value || !gap.checkValidity()) {
-              add(result, "p", "Isi bilangan bulat 0–20 mm");
-              return;
-            }
-            const { sheets, pending } = nestPanels(
-              parts,
-              gap.valueAsNumber,
-              rotation.checked,
-            );
-            add(
-              result,
-              "b",
-              `${pending.length ? "Estimasi parsial" : "Estimasi"}: ${sheets.length} lembar · ${pending.reduce((n, p) => n + p.count, 0)} panel belum tertata`,
-            );
-            for (const p of pending)
-              add(
-                result,
-                "p",
-                `#${p.object} ${p.part}: ${p.count} × ${p.w}×${p.h} mm — tinjau ukuran atau rotasi`,
-              );
-            sheets.forEach((s, i) => {
-              const group = add(result, "details");
-              add(
-                group,
-                "summary",
-                `${i + 1}. ${s.stock} · ${s.cuts.length} panel · sisa bruto ${(s.unused / 1e6).toFixed(3)} m²`,
-              );
-              const canvas = add(group, "canvas");
-              canvas.width = 305;
-              canvas.height = 610;
-              canvas.style.cssText =
-                "max-width:100%;height:auto;background:#eee";
-              const ctx = canvas.getContext("2d");
-              s.cuts.forEach((c, j) => {
-                ctx.fillStyle = j % 2 ? "#345a60" : "#82542d";
-                ctx.fillRect(c.x / 4, c.y / 4, c.w / 4, c.h / 4);
-                ctx.fillStyle = "#fff";
-                ctx.fillText(String(j + 1), c.x / 4 + 3, c.y / 4 + 12);
-                add(
-                  group,
-                  "p",
-                  `${j + 1}. #${c.object} ${c.part} · ${c.w}×${c.h} mm · X ${c.x}, Y ${c.y}`,
-                );
-              });
-            });
-          }
-          sim.oninput = recalc;
-          recalc();
-          for (const values of [headings, ...parts]) {
-            const tr = add(grid, "tr");
-            for (const value of values)
-              add(tr, values === headings ? "th" : "td", value);
-          }
-          add(details, "button", "Unduh CSV panel").onclick = () => {
-            const csv = [headings, ...parts]
-              .map((r) => r.join(";"))
-              .join("\r\n");
-            const a = document.createElement("a");
-            a.download = `panel-bruto-revisi-${index + 1}.csv`;
-            a.href = URL.createObjectURL(
-              new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
-            );
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-          };
-        }
-        if (recipe === "cabinet-v1")
-          add(
-            f,
-            "p",
-            "Estimasi bruto, bukan daftar potong. Bodi: dua sisi, atas dan bawah. Pintu maks. 60 cm, 1 handle, 2 engsel (4 jika tinggi > 1,5 m). Edging keliling pintu. Top table khusus kitchen set. Belum termasuk rak, sekat, laci, upah dan susut.",
-          );
-      }
-      const inputs = surveyBoq(p, recipe).map((l) => {
-        const box = add(f, "div");
-        add(box, "b", `${l.name} · ${l.volume} ${l.unit}`);
-        function number(label, min) {
-          const el = add(add(box, "label", label), "input");
-          el.type = "number";
-          el.step = el.min = min;
-          el.required = true;
-          return el;
-        }
-        const factor = number("Koefisien", "0.001");
-        factor.defaultValue = "1";
-        const price = number("Rp / " + l.unit, "1");
-        return { factor, price, volume: l.volume };
-      });
-      const total = add(f, "strong", "Isi harga satuan");
-      f.oninput = () => {
-        try {
-          total.textContent =
-            "Total " +
-            rp(
-              inputs.reduce(
-                (n, i) =>
-                  n +
-                  planAmount({
-                    volume: i.volume,
-                    factor: i.factor.valueAsNumber,
-                    price: i.price.valueAsNumber,
-                  }),
-                0,
-              ),
-            );
-        } catch {
-          total.textContent = "Lengkapi harga dan koefisien yang valid";
-        }
-      };
-      if (locked) {
-        add(f, "p", "RAB terkunci atau revisi sudah diimpor.");
-        f.onsubmit = (e) => e.preventDefault();
-      } else {
-        const submit = add(f, "button", "Tambahkan semua ke RAB");
-        f.onsubmit = async (e) => {
-          e.preventDefault();
-          submit.disabled = true;
-          try {
-            await save({
-              type: "surveyPlan",
-              recipe,
-              source,
-              doc: "BOQ-" + crypto.randomUUID(),
-              rates: inputs.map(({ factor, price }) => ({
-                factor: factor.valueAsNumber,
-                price: price.valueAsNumber,
-              })),
-            });
-            render();
-            $("output").textContent = "Komponen tersimpan di Anggaran.";
-          } catch (err) {
-            error(err);
-            submit.disabled = false;
-          }
-        };
-      }
-      panel.scrollIntoView();
-    }
     const list = () => {
       while (table.rows.length > 1) table.deleteRow(1);
       for (const [index, r] of [...rows.entries()]
@@ -895,7 +907,27 @@ function render() {
           "Buka",
         );
         add(b.parentNode, "button", "Hitung BOQ").onclick = () =>
-          preview(r.payload.doc, p, index);
+          preview(panel, r.payload.doc, p, index);
+        if (!approved) {
+          const finalize = add(b.parentNode, "button", "Finalkan → RAB");
+          finalize.onclick = async () => {
+            finalize.disabled = true;
+            try {
+              await save({
+                type: "surveyFinal",
+                doc: "FINAL-" + crypto.randomUUID(),
+                source: r.payload.doc,
+              });
+              tab = 0;
+              render();
+              $("output").textContent =
+                "Desain final masuk draf RAB. Lengkapi harga sebelum pengesahan.";
+            } catch (err) {
+              error(err);
+              finalize.disabled = false;
+            }
+          };
+        }
         b.onclick = () => {
           frame.contentWindow.postMessage(
             { kind: "studio-load", payload: p },
@@ -1690,6 +1722,32 @@ function render() {
     return;
   }
   if (!approved) {
+    for (const draft of state.drafts) {
+      const section = add($("#actions"), "div");
+      add(section, "h3", "Draf desain final · belum termasuk total");
+      preview(
+        add(section, "div"),
+        draft.source,
+        draft.p,
+        draft.p.seq - 1,
+        "cabinet-v2",
+      );
+      const cancel = add(section, "button", "Batalkan draf desain");
+      cancel.onclick = async () => {
+        if (!confirm("Batalkan draf ini? Revisi desain tetap tersimpan."))
+          return;
+        try {
+          await save({
+            type: "cancelFinal",
+            source: draft.source,
+            doc: "CANCEL-" + crypto.randomUUID(),
+          });
+          render();
+        } catch (err) {
+          error(err);
+        }
+      };
+    }
     form("plan", "Tambah komponen", [
       ["work", "WBS / pekerjaan"],
       ["volume", "Volume pekerjaan", 0.001],
@@ -1705,7 +1763,8 @@ function render() {
       ["unit", "Sat. komponen"],
       price,
     ]);
-    if (lines.length) form("approve", "Persetujuan permanen", []);
+    if (lines.length && !state.drafts.length)
+      form("approve", "Persetujuan permanen", []);
   } else {
     if (mat.length) {
       const link = add(

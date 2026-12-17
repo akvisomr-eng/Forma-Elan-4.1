@@ -223,6 +223,31 @@ try {
     const download = p.waitForEvent("download");
     await click("Unduh CSV panel");
     assert.match((await download).suggestedFilename(), /^panel-bruto-revisi-/);
+    const estimate = await browser.newPage();
+    estimate.setDefaultTimeout(6500);
+    await estimate.goto(p.url());
+    await estimate.evaluate(
+      (raw) =>
+        localStorage.setItem(
+          "fe41-demo",
+          JSON.stringify(
+            JSON.parse(raw).filter((r) => r.payload.type === "surveyDesign"),
+          ),
+        ),
+      await p.evaluate(() => localStorage.getItem("fe41-demo")),
+    );
+    await estimate.reload();
+    for (const name of ["Direksi", "Survei desain", "Finalkan → RAB"])
+      await estimate.getByRole("button", { name, exact: true }).click();
+    const draft = estimate
+      .locator("form")
+      .filter({ hasText: "Simpan harga draf RAB" });
+    await draft.waitFor();
+    for (const price of await draft.locator('input[step="1"]').all())
+      await price.fill("50000");
+    await draft.getByRole("button", { name: "Simpan harga draf RAB" }).click();
+    await estimate.getByText("Komponen tersimpan di Anggaran.").waitFor();
+    await estimate.close();
     const demo = await p.evaluate(() => localStorage.getItem("fe41-demo"));
     let created = false;
     const saved = [];
