@@ -1,3 +1,5 @@
+import { library } from "./library.mjs";
+import { attach, fittings } from "./mounts.mjs";
 import * as T from "three";
 export function installTools({
   renderer,
@@ -28,6 +30,10 @@ export function installTools({
   const mm = (v) => Math.round(v * 1000);
   const status = (t) => ($("toolStatus").textContent = t);
   const hints = {
+    attach: "Klik sisi muka panel untuk memasang aksesori terpilih.",
+    detach: "Klik aksesori yang terpasang untuk melepasnya.",
+    scale: "Seret ke kanan untuk memperbesar, kiri untuk memperkecil.",
+    stretch: "Pilih dimensi lalu seret ke kanan atau kiri untuk mengubahnya.",
     lift: "Seret ke atas atau bawah untuk mengubah elevasi. Gunakan tampak depan.",
     paint: "Pilih warna dan finishing kuas, lalu ketuk objek.",
     move: "Seret objek di lantai · ketuk untuk mengedit · seret ruang kosong untuk orbit",
@@ -49,9 +55,11 @@ export function installTools({
   }
   for (const b of bar.querySelectorAll("[data-tool]"))
     b.onclick = () => tool(b.dataset.tool);
+  for (const b of bar.querySelectorAll("[data-action]"))
+    b.onclick = () => $(b.dataset.action).click();
   function orient(name) {
     const bounds = new T.Box3();
-    if (name === "fit")
+    if (name === "fit" || name === "front")
       for (const o of root.children)
         if (o.userData.item) bounds.expandByObject(o);
     if (bounds.isEmpty()) bounds.setFromObject(root);
@@ -107,6 +115,37 @@ export function installTools({
       .intersectObjects(root.children, true)
       .find((h) => h.object.parent.userData.item)?.object.parent;
   }
+  function mount(key, remove = false) {
+    const hit = ray
+      .intersectObjects(root.children, true)
+      .find((h) => h.object.parent.userData.item);
+    if (!hit) return status("Arahkan ke panel.");
+    const group = hit.object.parent,
+      i = group.userData.item;
+    if (remove) {
+      const a = hit.object.userData.mount;
+      if (!a) return status("Klik langsung pada aksesori.");
+      i.mounts = i.mounts.filter((o) => o !== a);
+    } else {
+      const reason = attach(i, key, group.worldToLocal(hit.point.clone()));
+      if (reason) return status(reason);
+    }
+    events.finish(i, false);
+    status(
+      (remove ? "Aksesori dilepas dari " : "Aksesori terpasang pada ") + i.name,
+    );
+  }
+  canvas.addEventListener("dragover", (e) => e.preventDefault());
+  canvas.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const key = e.dataTransfer.getData("text/plain");
+    if (!fittings.includes(key))
+      return status("Seret handle, kenop atau engsel ke panel.");
+    cast(e);
+    mount(key);
+  });
+  $("fitting").onchange = () => tool("attach");
+  $("stretchAxis").onchange = () => tool("stretch");
   function consume(e) {
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -142,7 +181,12 @@ export function installTools({
         }
         return;
       }
-      if (!["move", "lift", "paint"].includes(mode)) return;
+      if (mode === "attach" || mode === "detach") {
+        consume(e);
+        mount($("fitting").value, mode === "detach");
+        return;
+      }
+      if (!["move", "lift", "paint", "stretch", "scale"].includes(mode)) return;
       const group = pick();
       inspect(group);
       if (!group) return;
@@ -163,6 +207,7 @@ export function installTools({
         group,
         i,
         p,
+        original: { ...i },
         lift: i.lift,
         unit:
           (2 *
@@ -199,6 +244,36 @@ export function installTools({
       const p = ray.ray.intersectPlane(plane, new T.Vector3());
       if (!p) return;
       const { i, group } = drag;
+      if (mode === "scale" || mode === "stretch") {
+        const base = drag.original,
+          next = { ...base };
+        let axis = $("stretchAxis").value;
+        if (i.rotated && axis !== "h") axis = axis === "w" ? "d" : "w";
+        const factor = Math.pow(2, (e.clientX - drag.u) / 160);
+        for (const k of ["w", "d", "h"])
+          if (mode === "scale" || axis === k)
+            next[k] = Math.max(1, mm(base[k] * factor)) / 1000;
+        if (!events.resize(i, next))
+          return status("Batas ruang, benturan, atau aksesori tidak muat.");
+        group.scale.set(i.rotated ? i.d : i.w, i.h, i.rotated ? i.w : i.d);
+        for (const child of group.children) {
+          const a = child.userData.mount;
+          if (!a) continue;
+          const [w, d, h] = library[a.key].size;
+          child.scale.set(
+            w / 1000 / group.scale.x,
+            h / 1000 / group.scale.y,
+            d / 1000 / group.scale.z,
+          );
+          child.position.z = a.side * (0.5 + child.scale.z / 2);
+        }
+        group.updateMatrixWorld(true);
+        inspect(group);
+        status(
+          `Ukuran · ${mm(group.scale.x)} × ${mm(group.scale.z)} × ${mm(i.h)} mm`,
+        );
+        return;
+      }
       if (mode === "lift") {
         const y = Math.max(
           0,
@@ -227,6 +302,7 @@ export function installTools({
     const d = drag;
     drag = null;
     if (e.type !== "pointerup") {
+      Object.assign(d.i, d.original);
       d.i.x = d.x;
       d.i.z = d.z;
       d.i.lift = d.lift;

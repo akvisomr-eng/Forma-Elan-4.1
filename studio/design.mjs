@@ -1,3 +1,4 @@
+import { fittings, validMounts } from "./mounts.mjs";
 import { iso } from "./iso.mjs";
 import { library } from "./library.mjs";
 import {
@@ -249,7 +250,30 @@ function refresh() {
     `Lantai ${(room.w * room.d).toFixed(2)} m² · Dinding bruto ${(2 * (room.w + room.d) * room.h).toFixed(2)} m² sebelum dikurangi bukaan.`;
   schedule();
 }
+$("openTools").onclick = () => {
+  const drawer = $("toolDrawer");
+  drawer.hidden = !drawer.hidden;
+  $("openTools").setAttribute("aria-expanded", String(!drawer.hidden));
+  $("openTools").textContent = drawer.hidden ? "🧰 Toolbox ▾" : "🧰 Toolbox ▴";
+};
 const modelEvents = {
+  resize(i, next) {
+    if (
+      !validMounts(next) ||
+      !place(
+        next,
+        room,
+        i.x,
+        i.z,
+        items.filter((o) => o !== i),
+      ) ||
+      Math.abs(next.x - i.x) > 1e-6 ||
+      Math.abs(next.z - i.z) > 1e-6
+    )
+      return false;
+    Object.assign(i, next);
+    return true;
+  },
   lift(i, lift) {
     const candidate = { ...i, lift };
     if (
@@ -439,7 +463,11 @@ function renderCards() {
     b.prepend(thumb);
     b.append(size);
     b.onclick = () => {
-      insert(key);
+      if (mode === "model" && view && fittings.includes(key)) {
+        if ($("toolDrawer").hidden) $("openTools").click();
+        $("fitting").value = key;
+        document.querySelector('[data-tool="attach"]').click();
+      } else insert(key);
       host.scrollIntoView({ block: "center" });
     };
     b.ondragstart = (e) => e.dataTransfer.setData("text/plain", key);
@@ -635,6 +663,8 @@ function editObject() {
       return fail(
         "Ukuran melebihi ruang atau bertabrakan. Kecilkan ukuran atau geser objek dahulu.",
       );
+    if (!validMounts(next))
+      return fail("Ukuran tidak muat untuk aksesori yang terpasang.");
     Object.assign(i, next);
     editor.close();
     refresh();

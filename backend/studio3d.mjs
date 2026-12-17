@@ -19,6 +19,8 @@ try {
   await p.click("#blank");
   await p.click('[data-key="ottoman"]');
   await p.click("#model");
+  assert.ok(await p.isHidden("#toolDrawer"));
+  await p.click("#openTools");
   await p.click('[data-view="top"]');
   const canvas = p.locator("#viewport canvas:visible");
   await canvas.scrollIntoViewIfNeeded();
@@ -57,6 +59,31 @@ try {
   await p.click('[data-tool="move"]');
   await canvas.click();
   await p.locator("#editor").waitFor();
+  await p.click("#cancelEdit");
+  await p.click("#remove");
+  await p.click("#kit");
+  await p.click('[data-key="door"]');
+  await p.click('[data-view="front"]');
+  await p.click('[data-tool="attach"]');
+  await canvas.click();
+  const item = () => p.evaluate(() => window.designData().items[0]);
+  assert.equal((await item()).mounts[0].key, "handle");
+  await p.click('[data-tool="stretch"]');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  const cx = box.x + box.width / 2,
+    cy = box.y + box.height / 2;
+  await p.mouse.move(cx, cy);
+  await p.mouse.down();
+  await p.mouse.move(cx + 40, cy);
+  await p.mouse.up();
+  assert.ok((await item()).w > 0.596);
+  assert.equal((await item()).h, 0.716);
+  await p.click('[data-tool="detach"]');
+  await canvas.click();
+  assert.equal((await item()).mounts.length, 0);
+  await p.click("#openTools");
+  assert.ok(await p.isHidden("#toolDrawer"));
   assert.deepEqual(errors, []);
   console.log("3D hover, drag, undo, ruler and editor passed");
 } finally {
