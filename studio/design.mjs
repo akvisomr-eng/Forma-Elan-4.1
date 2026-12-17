@@ -1,3 +1,4 @@
+import { iso } from "./iso.mjs";
 import { library } from "./library.mjs";
 import {
   snapMove,
@@ -14,6 +15,9 @@ const $ = (id) => document.getElementById(id),
   ctx = canvas.getContext("2d"),
   host = $("viewport");
 const notify = (t) => ($("feedback").textContent = t);
+let practice = false,
+  exploded = false,
+  fallback;
 let room,
   items = [],
   selected,
@@ -31,7 +35,9 @@ const dimensions = () => ({
   h: +$("height").value,
 });
 const valid = () =>
-  room && Object.entries(dimensions()).every(([key, v]) => room[key] === v);
+  room &&
+  (practice ||
+    Object.entries(dimensions()).every(([key, v]) => room[key] === v));
 const data = () => ({
   room,
   items,
@@ -40,8 +46,43 @@ const data = () => ({
   finish: $("finish").value,
   floor: $("floor").value,
 });
-window.designData = () => (valid() ? data() : null);
+window.designData = () => (valid() && !practice ? data() : null);
+function previewIso() {
+  $("practice").hidden = !practice;
+  const list = valid() ? items : [];
+  iso($("iso"), list, exploded, selected);
+  $("isoInfo").textContent = list.length
+    ? `${list.length} objek · ${exploded ? "Tampilan terurai, bukan posisi asli" : "Sketsa isometrik"}`
+    : "Pilih model dari pustaka atau contoh kabinet.";
+  if (fallback && !fallback.hidden) iso(fallback, list, false, selected);
+}
+$("explode").onclick = () => {
+  exploded = !exploded;
+  $("explode").textContent = exploded ? "Satukan tampilan" : "Urai bagian";
+  $("explode").setAttribute("aria-pressed", String(exploded));
+  previewIso();
+};
+let focusBox;
+function resetFocus() {
+  focusBox = null;
+  $("focusParts").textContent = "Fokus rakitan";
+}
+$("focusParts").onclick = () => {
+  if (!valid() || !items.length)
+    return notify("Tambahkan objek terlebih dahulu.");
+  if (focusBox) resetFocus();
+  else {
+    const x = Math.min(...items.map((i) => i.x - i.w / 2)),
+      z = Math.min(...items.map((i) => i.z - i.d / 2));
+    const w = Math.max(...items.map((i) => i.x + i.w / 2)) - x,
+      d = Math.max(...items.map((i) => i.z + i.d / 2)) - z;
+    focusBox = { x: x + w / 2, z: z + d / 2, w: w + 0.08, d: d + 0.08 };
+    $("focusParts").textContent = "Seluruh ruang";
+  }
+  show("plan");
+};
 function draw() {
+  previewIso();
   const W = host.clientWidth,
     H = host.clientHeight;
   canvas.width = W * 2;
@@ -59,12 +100,18 @@ function draw() {
   left = (W - room.w * scale) / 2;
   top = (H - room.d * scale) / 2;
   const { w, d } = room;
-  ctx.fillText(`${w} m`, W / 2, top - 17);
-  ctx.save();
-  ctx.translate(left - 19, H / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.fillText(`${d} m`, 0, 0);
-  ctx.restore();
+  if (focusBox) {
+    scale = Math.min(W / focusBox.w, H / focusBox.d);
+    left = W / 2 - focusBox.x * scale;
+    top = H / 2 - focusBox.z * scale;
+  } else {
+    ctx.fillText(`${w} m`, W / 2, top - 17);
+    ctx.save();
+    ctx.translate(left - 19, H / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(`${d} m`, 0, 0);
+    ctx.restore();
+  }
   ctx.translate(left, top);
   ctx.fillStyle = "#fffdf7";
   ctx.fillRect(0, 0, w * scale, d * scale);
@@ -99,12 +146,13 @@ function draw() {
     ctx.fillRect(x, z, a, b);
     ctx.strokeRect(x, z, a, b);
     ctx.fillStyle = "#17352f";
-    ctx.fillText(
-      (i.lift ? "↑ " : "") + i.name,
-      i.x * scale,
-      i.z * scale,
-      Math.max(1, a - 4),
-    );
+    if (b >= 14 && a >= 24)
+      ctx.fillText(
+        (i.lift ? "↑ " : "") + i.name,
+        i.x * scale,
+        i.z * scale,
+        Math.max(1, a - 4),
+      );
   }
 }
 let historyFrames = [],
@@ -114,6 +162,7 @@ function historyButtons() {
   $("redoObj").disabled = cursor >= historyFrames.length - 1;
 }
 function clearFrames() {
+  resetFocus();
   historyFrames = [];
   cursor = -1;
   historyButtons();
@@ -158,6 +207,7 @@ $("stack").onclick = () => {
     return notify(
       "Salinan tidak muat di atas objek. Periksa tinggi dan ruang bebas.",
     );
+  resetFocus();
   items.push(i);
   selected = i;
   refresh();
@@ -169,7 +219,7 @@ function refresh() {
   draw();
   if (!valid()) return;
   remember();
-  if (mode === "model") view.build(data());
+  if (mode === "model" && view) view.build(data());
   const size = (i) =>
     `${i.name} · ${[i.rotated ? i.d : i.w, i.rotated ? i.w : i.d, i.h].map((n) => Math.round(n * 1000)).join(" × ")} mm · ${i.material || "Bahan belum dipilih"}`;
   $("itemInfo").textContent = selected
@@ -199,19 +249,66 @@ function refresh() {
     `Lantai ${(room.w * room.d).toFixed(2)} m² · Dinding bruto ${(2 * (room.w + room.d) * room.h).toFixed(2)} m² sebelum dikurangi bukaan.`;
   schedule();
 }
+const modelEvents = {
+  lift(i, lift) {
+    const candidate = { ...i, lift };
+    if (
+      !place(
+        candidate,
+        room,
+        i.x,
+        i.z,
+        items.filter((o) => o !== i),
+      )
+    )
+      return false;
+    i.lift = lift;
+    selected = i;
+    return true;
+  },
+  move(i, x, z) {
+    selected = i;
+    return ($("snapMove").checked ? snapMove : place)(i, room, x, z, items);
+  },
+  finish(i, edit) {
+    selected = i;
+    refresh();
+    if (edit) editObject();
+  },
+};
 function show(modeId) {
+  $("inspect3").hidden = true;
+  $("toolbox").hidden = true;
+  if (fallback) fallback.hidden = true;
   if (modeId === "model") {
     if (!valid()) {
       notify("Lengkapi ukuran dan buat desain dahulu.");
       return false;
     }
     try {
-      view ??= createView(host);
+      view ??= createView(host, modelEvents);
+      $("toolbox").hidden = false;
       view.canvas.hidden = false;
       view.build(data());
     } catch {
+      $("toolbox").hidden = true;
+      if (view) view.canvas.hidden = true;
+      view = null;
+      if (!fallback) {
+        fallback = document.createElement("canvas");
+        fallback.width = 900;
+        fallback.height = 720;
+        fallback.style.objectFit = "contain";
+        host.append(fallback);
+      }
+      fallback.hidden = false;
+      $("model").setAttribute("aria-pressed", "true");
+      $("plan").setAttribute("aria-pressed", "false");
+      canvas.hidden = true;
+      mode = "model";
+      draw();
       notify(
-        "WebGL tidak tersedia. Aktifkan akselerasi grafis atau gunakan denah 2D.",
+        "WebGL tidak tersedia. Sketsa 3D statis ditampilkan tanpa rotasi.",
       );
       return false;
     }
@@ -223,24 +320,29 @@ function show(modeId) {
   notify(
     mode === "plan"
       ? "Ketuk blok untuk mengedit ukuran dan bahan. Seret untuk memindahkan."
-      : "Geser untuk memutar, cubit untuk memperbesar.",
+      : "Pilih alat di toolbox. Ketuk objek dalam mode Pindah untuk membuka editor.",
   );
   draw();
   return true;
 }
 $("blank").onclick = () => {
-  if (!items.length || confirm("Kosongkan desain dan riwayat Undo?"))
+  if (!items.length || confirm("Kosongkan desain dan riwayat Undo?")) {
     startRoom(true);
+    host.scrollIntoView({ block: "center" });
+  }
 };
 $("generate").onclick = () => startRoom(false);
 function startRoom(empty) {
-  const next = dimensions();
+  const training =
+    empty && ["width", "length", "height"].every((id) => !$(id).value);
+  const next = training ? { w: 3, d: 3, h: 2.8 } : dimensions();
   if (
     Object.values(next).some((n) => !Number.isFinite(n) || n < 0.5 || n > 100)
   ) {
     notify("Isi panjang, lebar dan tinggi ruang (0,5–100 m) di bagian 02.");
     return;
   }
+  practice = training;
   room = next;
   clearFrames();
   items = empty ? [] : generate(room, $("roomType").value, $("needs").value);
@@ -255,6 +357,10 @@ $("plan").onclick = () => show("plan");
 $("model").onclick = () => show("model");
 for (const id of ["width", "length", "height"])
   $(id).oninput = () => {
+    if (practice) {
+      practice = false;
+      room = null;
+    }
     show("plan");
     $("itemInfo").textContent = $("takeoff").textContent = "";
     $("sizes").replaceChildren();
@@ -273,7 +379,6 @@ function insert(key, at, copy) {
   if (!valid() || !Object.hasOwn(catalog, key))
     return notify("Buat desain terlebih dahulu.");
   if (items.length >= 30) return notify("Maksimal 30 objek.");
-  show("plan");
   const i = copy ? { ...copy } : fit(key, room);
   if (!copy && library[key].kit) {
     const el = $("startLift");
@@ -300,6 +405,7 @@ function insert(key, at, copy) {
       );
   if (!ok)
     return notify("Area terisi. Pindahkan atau hapus objek lain dahulu.");
+  resetFocus();
   items.push(i);
   selected = i;
   refresh();
@@ -325,8 +431,17 @@ function renderCards() {
     b.textContent = "+ " + m.name;
     const size = document.createElement("small");
     size.textContent = m.size.join(" × ");
+    const thumb = document.createElement("canvas");
+    thumb.width = 260;
+    thumb.height = 150;
+    thumb.setAttribute("aria-hidden", "true");
+    iso(thumb, [fit(key, { w: 5, d: 5, h: 5 })]);
+    b.prepend(thumb);
     b.append(size);
-    b.onclick = () => insert(key);
+    b.onclick = () => {
+      insert(key);
+      host.scrollIntoView({ block: "center" });
+    };
     b.ondragstart = (e) => e.dataTransfer.setData("text/plain", key);
     card.append(b);
     for (const [title, url] of [
@@ -422,6 +537,7 @@ $("loadKit").onclick = () =>
     )
       return notify("Rakitan tidak muat pada posisi aslinya.");
     if (items.length && !confirm("Ganti isi denah dengan rakitan ini?")) return;
+    resetFocus();
     items = next;
     selected = items[0];
     show("plan");
@@ -565,7 +681,7 @@ $("snapshot").onclick = () => {
   if (!valid()) return notify("Buat desain terlebih dahulu");
   const a = document.createElement("a");
   a.download = "forma-" + mode + ".png";
-  a.href = (mode === "plan" ? canvas : view.canvas).toDataURL();
+  a.href = (mode === "plan" ? canvas : view?.canvas || fallback).toDataURL();
   a.click();
 };
 for (const id of ["ar", "vr"])
@@ -620,6 +736,7 @@ $("surveyForm").addEventListener("reset", () => {
   clearFilm();
   clearTimeout(timer);
   clearFrames();
+  practice = false;
   room = selected = null;
   items = [];
   show("plan");
@@ -636,6 +753,7 @@ function schedule() {
   if ($("syncLabel").hidden || parent === window || !$("autoSync").checked)
     return;
   if (
+    practice ||
     !$("consent").checked ||
     !valid() ||
     !$("roomName").value.trim() ||
@@ -647,7 +765,8 @@ function schedule() {
   }
   $("syncState").textContent = "Menunggu perubahan selesai…";
   timer = setTimeout(() => {
-    if (!valid() || !$("consent").checked || !$("autoSync").checked) return;
+    if (practice || !valid() || !$("consent").checked || !$("autoSync").checked)
+      return;
     const survey = window.collect();
     const payload = {
       design: data(),
@@ -707,6 +826,7 @@ if (parent !== window && window.frameElement?.id === "studioFrame") {
       $("surveyDate").value = p.date;
       for (const key of ["paint", "fabric", "finish", "floor"])
         $(key).value = p.design[key];
+      practice = false;
       room = dimensions();
       clearFrames();
       items = p.design.items;
@@ -722,7 +842,7 @@ $("measure").onclick = async () => {
   show("plan");
   const info = $("measureInfo");
   try {
-    view ??= createView(host);
+    view ??= createView(host, modelEvents);
     view.canvas.hidden = true;
     await view.immersive("ar", null, notify, (points) => {
       try {
@@ -751,9 +871,12 @@ $("exampleKit").onclick = () => {
     return notify(
       "Kabinet tidak muat di tengah ruang. Kosongkan area tengah dahulu.",
     );
+  resetFocus();
   items.push(...parts);
   selected = parts[0];
   show("plan");
   refresh();
+  host.scrollIntoView({ block: "center" });
+  $("focusParts").click();
   notify("Kabinet ditambahkan. Pilih lapisan untuk mengubah tiap bagian.");
 };

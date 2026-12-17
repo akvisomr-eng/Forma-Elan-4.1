@@ -9,3 +9,4 @@ trap 'kill "$server"; unlink "$root/Forma-Elan-4.1"; rmdir "$root"' EXIT
 export FORMA_API_URL=http://127.0.0.1:8764/Forma-Elan-4.1/
 curl -fsS --retry 5 --retry-connrefused "$FORMA_API_URL" -o /dev/null
 node backend/browser.mjs
+node backend/studio3d.mjs

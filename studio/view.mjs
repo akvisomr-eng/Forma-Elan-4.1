@@ -1,3 +1,4 @@
+import { installTools } from "./tools.mjs";
 import { library } from "./library.mjs";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -7,7 +8,7 @@ const floors = {
   Beton: "#abaeae",
   Keramik: "#eee8da",
 };
-export function createView(host) {
+export function createView(host, events) {
   const renderer = new T.WebGLRenderer({
     antialias: true,
     alpha: true,
@@ -21,6 +22,14 @@ export function createView(host) {
     controls = new OrbitControls(camera, renderer.domElement);
   const root = new T.Group();
   scene.add(root, new T.HemisphereLight(0xffffff, 0xded7cb, 1.8));
+  const updateTools = installTools({
+    renderer,
+    camera,
+    scene,
+    root,
+    controls,
+    events,
+  });
   const sun = new T.DirectionalLight(0xfff7ed, 2.1);
   sun.position.set(4, 7, 3);
   scene.add(sun);
@@ -86,6 +95,7 @@ export function createView(host) {
       fabric = i.color || baseColor;
       finish = i.finish || baseFinish;
       const group = new T.Group();
+      group.userData.item = i;
       root.add(group);
       group.position.set(i.x - w / 2, i.lift || 0, i.z - d / 2);
       if (i.rotated) group.rotation.y = Math.PI / 2;
@@ -161,11 +171,8 @@ export function createView(host) {
         if (shape === "sink") part(0, 0.999, 0, 0.65, 0.002, 0.65, "#868f91");
       }
     }
-    const span = Math.max(w, d, h);
-    camera.position.set(span * 0.98, span * 1.03, span * 1.24);
-    controls.target.set(0, h * 0.3, 0);
-    controls.update();
     resize();
+    updateTools(room, mode !== "3d");
   }
   async function immersive(mode, data, notify, measure) {
     const points = [],
