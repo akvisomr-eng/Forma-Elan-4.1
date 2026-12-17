@@ -38,10 +38,24 @@ try {
           actor,
           (data, status = 200) => ({ data, status }),
         );
+      const portfolio = () =>
+        costs(
+          { begin: (fn) => fn(tx) },
+          new Request(`http://test/v1/costs?project=${project}&view=portfolio`),
+          user,
+          (data, status = 200) => ({ data, status }),
+        );
+      assert.equal((await portfolio()).status, 403);
+      await tx`insert into projects(organization_id,code,name,status) values(${org},'OTHER','second','planning')`;
+      await tx`with other as (insert into organizations(name) values('private') returning id) insert into projects(organization_id,code,name,status) select id,'PRIVATE','private','planning' from other`;
       const depot = { type: "warehouse", doc: "G2", name: "Site" };
       assert.equal((await call(crypto.randomUUID())).status, 403);
       assert.equal((await call(user, depot)).status, 403);
       await tx`update organization_memberships set role='manager' where user_id=${user}`;
+      assert.deepEqual(
+        (await portfolio()).data.projects.map((p) => p.code),
+        ["OTHER", "TEST"],
+      );
       assert.equal((await call(user, depot)).status, 200);
       assert.equal((await call(user, depot)).status, 409);
       assert.equal((await call(user, depot, 1)).status, 400);

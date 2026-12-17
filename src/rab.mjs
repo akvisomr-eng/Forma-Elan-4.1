@@ -1,10 +1,10 @@
-import { ledger, accountEntries } from "./costs.mjs";
+import { ledger, indicators, accountEntries } from "./costs.mjs";
 const $ = (s) => document.querySelector(s),
   rp = (n) => "Rp " + n.toLocaleString("id-ID");
 const live = document.documentElement.dataset.live === "true";
 $("#print").onclick = () => window.print();
 let rows = live ? [] : JSON.parse(localStorage.getItem("fe41-demo") || "[]"),
-  tab = 0,
+  tab = 21,
   token = "",
   url = "";
 const error = (e) => ($("output").textContent = e.message);
@@ -77,17 +77,20 @@ function form(type, title, fields) {
       Array.isArray(opts) ? "select" : "input",
     );
     input.name = key;
+    if (key === "period") input.type = "month";
     input.required = true;
     if (Array.isArray(opts)) opts.forEach((v) => add(input, "option", v));
     else if (opts) {
       input.type = "number";
       input.step = opts;
       input.min =
-        ["applied", "retention"].includes(key) ||
-        type === "count" ||
-        type === "extension"
+        key === "tax"
           ? 0
-          : opts;
+          : ["applied", "retention"].includes(key) ||
+              type === "count" ||
+              type === "extension"
+            ? 0
+            : opts;
     }
   }
   const button = add(
@@ -131,7 +134,15 @@ function form(type, title, fields) {
   };
 }
 function render() {
+  const events = rows.map((r) => r.payload),
+    state = ledger(events),
+    k = indicators(state);
   const {
+    crews,
+    shifts,
+    assets,
+    taxDue,
+    closes,
     counts,
     issues,
     customers,
@@ -158,7 +169,7 @@ function render() {
     actual,
     inventory,
     payable,
-  } = ledger(rows.map((r) => r.payload));
+  } = state;
   for (const s of ["#stats", "nav", "section", "#actions", "output"])
     $(s).replaceChildren();
   if (!token) $("#mode").textContent = "Simulasi lokal · tersimpan di browser";
@@ -167,18 +178,29 @@ function render() {
     b.id = "logout";
     b.onclick = () => location.reload();
   }
-  for (const [label, n] of [
-    ["RAB langsung", budget],
-    ["Realisasi", actual],
-    ["Sisa anggaran", budget - actual],
-    ["Persediaan", inventory],
-    ["Utang", payable],
-    ["Piutang ditagih", receivable],
-    ["Retensi", held],
-    ["Pendapatan termin", revenue],
-  ])
+  for (const [label, n] of tab === 21
+    ? [
+        ["Nilai kontrak", k.contracted],
+        ["Sisa kontrak", k.contracted - revenue],
+        ["Hasil sebelum pajak", k.result],
+        ["Arus kas bersih", k.netCash],
+        ["Piutang", receivable],
+        ["Retensi", held],
+        ["Utang usaha", payable],
+        ["Sisa PO", k.openPO],
+      ]
+    : [
+        ["RAB langsung", budget],
+        ["Realisasi", actual],
+        ["Sisa anggaran", budget - actual],
+        ["Persediaan", inventory],
+        ["Utang", payable],
+        ["Piutang ditagih", receivable],
+        ["Retensi", held],
+        ["Pendapatan termin", revenue],
+      ])
     add(add($("#stats"), "article", label), "strong", rp(n));
-  [
+  const labels = [
     "RAB & AHSP",
     "Persediaan",
     "Jurnal",
@@ -200,8 +222,37 @@ function render() {
     "Laba rugi",
     "Arus kas",
     "Posisi keuangan",
-  ].forEach((label, i) => {
-    const b = add($("nav"), "button", label);
+    "Dashboard",
+    "Portofolio",
+    "Regu",
+    "Upah",
+    "Aset",
+    "Pajak upah",
+    "Tutup periode",
+  ];
+  $("h1").textContent = labels[tab];
+  const groups = {
+    Direksi: [21, 22],
+    Anggaran: [0, 8],
+    Logistik: [7, 6, 1, 9, 10, 11, 12],
+    Komersial: [13, 14, 15],
+    Operasi: [23, 24, 25],
+    Keuangan: [4, 26, 16, 2, 17, 5, 18, 19, 20, 27, 3],
+  };
+  const active = Object.keys(groups).find((g) => groups[g].includes(tab));
+  const primary = add($("nav"), "div"),
+    secondary = add($("nav"), "div");
+  for (const [name, ids] of Object.entries(groups)) {
+    const b = add(primary, "button", name);
+    if (name === active) b.className = "active";
+    b.onclick = () => {
+      tab = ids[0];
+      render();
+    };
+  }
+  groups[active].forEach((i) => {
+    const label = labels[i];
+    const b = add(secondary, "button", label);
     if (i === tab) b.className = "active";
     b.onclick = () => {
       tab = i;
@@ -241,6 +292,13 @@ function render() {
       "Keterangan|Nilai",
       "Akun|Masuk|Keluar|Mutasi bersih",
       "Kelompok|Akun|Nilai",
+      "Ringkasan",
+      "Kode|Proyek|Kontrak|RAB|Realisasi|Pendapatan|Hasil|Kas neto|Piutang|Utang|Risiko",
+      "Regu|Nama|Tarif OH",
+      "Rekap|Bulan|Regu|Kode|OH|Bruto|Pajak|Neto|Bukti posting",
+      "Bukti|Aset|Kode|Perolehan|Nilai|Bulan|Akumulasi|Nilai buku",
+      "Bukti|Kode|Potongan|Setoran",
+      "Bulan|Bukti|Urutan|Pendapatan|Realisasi|Hasil|Kas neto|Catatan",
     ]
       .at(tab)
       .split("|"),
@@ -363,6 +421,248 @@ function render() {
   const materials = new Map(lines.map((l) => [l.id, l]));
   const method = ["method", "Metode", ["Bank", "Kas"]],
     amount = ["amount", "Nilai (Rp)", 1];
+  const period = ["period", "Bulan (YYYY-MM)"];
+  if (tab === 21) {
+    const area = $("section");
+    table.remove();
+    const panel = add(area, "div");
+    panel.className = "charts";
+    const metrics = [
+      ["Penagihan kontrak", revenue, k.contracted],
+      ["Penerimaan pelanggan", k.received, k.contracted],
+      ["Realisasi RAB", actual, budget],
+      ["Biaya + stok + sisa PO", k.exposure, budget],
+    ];
+    for (const [label, value, total] of metrics) {
+      const box = add(panel, "div");
+      add(box, "span", label);
+      add(
+        box,
+        "strong",
+        total
+          ? ((100 * value) / total).toLocaleString("id-ID", {
+              maximumFractionDigits: 1,
+            }) + "%"
+          : "—",
+      );
+      const bar = add(box, "progress");
+      bar.max = total || 1;
+      bar.value = value;
+      bar.setAttribute("aria-label", label);
+      add(box, "div", rp(value) + " / " + rp(total));
+    }
+    add(area, "h3", "Perlu ditinjau");
+    if (!lines.length)
+      add(area, "p", "Mulai dengan menambahkan komponen di RAB & AHSP.");
+    else if (!k.alerts.length)
+      add(area, "p", "Tidak ada peringatan dari batas yang dipantau.");
+    for (const msg of k.alerts) add(area, "p", msg).className = "warning";
+    add(
+      area,
+      "p",
+      `Skenario kebutuhan dana: ${rp(k.gap)} · utang + pajak + sisa PO dikurangi piutang tertagih, minimum nol. Belum memperhitungkan kas awal, retensi atau jadwal jatuh tempo.`,
+    );
+    const chart = add(area, "table");
+    for (const [i, l] of [...lines]
+      .sort((a, b) => b.actual - b.amount - (a.actual - a.amount))
+      .slice(0, 5)
+      .entries()) {
+      if (!i) {
+        const tr = add(chart, "tr");
+        for (const key of ["Komponen", "RAB awal", "Realisasi", "Sisa"])
+          add(tr, "th", key);
+      }
+      const tr = add(chart, "tr");
+      for (const v of [
+        l.id + " · " + l.name,
+        rp(l.amount),
+        rp(l.actual),
+        rp(l.amount - l.actual),
+      ])
+        add(tr, "td", v);
+    }
+    return;
+  }
+  if (tab === 22) {
+    const show = (projects) => {
+      const keys = [
+        "contracted",
+        "budget",
+        "actual",
+        "revenue",
+        "result",
+        "netCash",
+        "receivable",
+        "payable",
+      ];
+      for (const p of projects)
+        row([
+          p.code,
+          p.name,
+          ...keys.map((key) => rp(p[key])),
+          p.alerts.length,
+        ]);
+      row([
+        "Σ",
+        "Total proyek",
+        ...keys.map((key) => rp(projects.reduce((n, p) => n + p[key], 0))),
+        projects.reduce((n, p) => n + p.alerts.length, 0),
+      ]);
+    };
+    if (!token) show([{ code: "Lokal", name: "Simulasi", ...k }]);
+    else
+      fetch(url + "&view=portfolio", {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then(async (r) => {
+          const data = await r.json();
+          if (!r.ok) throw Error(data.error);
+          show(data.projects);
+        })
+        .catch((e) => {
+          if (table.isConnected) error(e);
+        });
+    add(
+      $("section"),
+      "p",
+      "Agregat proyek dalam organisasi, tanpa eliminasi antarproyek atau biaya kantor pusat.",
+    );
+    return;
+  }
+  if (tab === 23) {
+    crews.forEach((c) => row([c.code, c.name, rp(c.price)]));
+    form("crew", "Daftar regu", [
+      ["name", "Nama regu"],
+      ["price", "Tarif per OH", 1],
+    ]);
+    add(
+      $("section"),
+      "p",
+      "Gunakan kode regu, bukan data pribadi. Data terlihat oleh anggota aktif organisasi.",
+    );
+    return;
+  }
+  if (tab === 24) {
+    for (const s of shifts)
+      row([
+        s.doc,
+        s.period,
+        s.crew,
+        s.id,
+        s.quantity,
+        rp(s.gross),
+        s.posted ? rp(s.tax) : "—",
+        s.posted ? rp(s.net) : "—",
+        s.posted ?? "Menunggu",
+      ]);
+    const wages = lines.filter(
+      (l) => l.category === "Upah" && l.unit.toUpperCase() === "OH",
+    );
+    if (approved && crews.length && wages.length)
+      form("timesheet", "Rekap orang-hari", [
+        period,
+        ["crew", "Regu", crews.map((c) => c.code)],
+        ["id", "Upah (OH)", wages.map((l) => l.id)],
+        ["quantity", "Jumlah OH", 0.001],
+      ]);
+    else
+      add(
+        $("section"),
+        "p",
+        "Daftarkan regu dan sahkan RAB berisi Upah dengan satuan OH.",
+      );
+    const pending = shifts.filter((s) => !s.posted);
+    if (pending.length)
+      form("payroll", "Posting upah", [
+        ["reference", "Bukti rekap", pending.map((s) => s.doc)],
+        ["tax", "Pajak terverifikasi (Rp)", 1],
+      ]);
+    add(
+      $("section"),
+      "p",
+      "Potongan diisi manual, bukan kalkulasi pajak otomatis. Bayar neto melalui Utang & pembayaran. Jangan catat juga sebagai tagihan jasa.",
+    );
+    return;
+  }
+  if (tab === 25) {
+    for (const a of assets)
+      row([
+        a.doc,
+        a.name,
+        a.id,
+        a.period,
+        rp(a.amount),
+        a.posted + "/" + a.months,
+        rp(a.accumulated),
+        rp(a.amount - a.accumulated),
+      ]);
+    const tools = lines.filter((l) => l.category === "Alat");
+    if (approved && tools.length)
+      form("asset", "Perolehan kredit", [
+        ["id", "Komponen alat", tools.map((l) => l.id)],
+        ["name", "Aset"],
+        party,
+        period,
+        amount,
+        ["months", "Masa manfaat (bulan)", 1],
+      ]);
+    else
+      add(
+        $("section"),
+        "p",
+        "Sahkan RAB dengan komponen Alat terlebih dahulu.",
+      );
+    const active = assets.filter((a) => a.posted < a.months);
+    if (active.length)
+      form("depreciate", "Penyusutan garis lurus", [
+        ["reference", "Bukti aset", active.map((a) => a.doc)],
+        period,
+      ]);
+    return;
+  }
+  if (tab === 26) {
+    for (const j of journal.filter(
+      (j) => j.debit.startsWith("2300") || j.credit.startsWith("2300"),
+    ))
+      row([
+        j.doc,
+        j.id,
+        rp(j.credit.startsWith("2300") ? j.amount : 0),
+        rp(j.debit.startsWith("2300") ? j.amount : 0),
+      ]);
+    add($("section"), "p", "Sisa pajak upah: " + rp(taxDue));
+    if (taxDue)
+      form("remit", "Catat setoran bank", [
+        amount,
+        ["reason", "Referensi setoran"],
+      ]);
+    return;
+  }
+  if (tab === 27) {
+    for (const c of closes) {
+      const snapshot = ledger(events.slice(0, c.seq));
+      row([
+        c.period,
+        c.doc,
+        c.seq,
+        rp(snapshot.revenue),
+        rp(snapshot.actual),
+        rp(snapshot.report.result),
+        rp(
+          snapshot.report.netCash ??
+            snapshot.report.inflow - snapshot.report.outflow,
+        ),
+        c.reason,
+      ]);
+    }
+    add(
+      $("section"),
+      "p",
+      "Snapshot kumulatif sampai nomor urut bukti. Mengunci periode upah dan aset. Transaksi lain yang dicatat kemudian tidak mengubah snapshot. Bukan penutupan fiskal.",
+    );
+    form("close", "Kunci periode", [period, ["reason", "Catatan pemeriksaan"]]);
+    return;
+  }
   if (tab === 16) {
     for (const l of lines)
       row([

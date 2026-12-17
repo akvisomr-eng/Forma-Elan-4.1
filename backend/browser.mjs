@@ -1,0 +1,71 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN,
+});
+try {
+  const p = await browser.newPage();
+  p.setDefaultTimeout(6000);
+  const errors = [];
+  p.on("pageerror", (e) => {
+    console.log(e);
+    errors.push(e.message);
+  });
+  await p.goto(process.env.FORMA_API_URL || "http://127.0.0.1:8080");
+  const click = (label) =>
+    p.getByRole("button", { name: label, exact: true }).click();
+  const submit = async (title, fields) => {
+    const f = p.locator("#actions form").filter({ hasText: title });
+    for (const [key, value] of Object.entries(fields)) {
+      const input = f.locator(`[name=${key}]`);
+      if ((await input.evaluate((x) => x.tagName)) === "SELECT")
+        await input.selectOption(value);
+      else await input.fill(value);
+    }
+    await f.locator("button").click();
+    assert.equal(await p.locator("output").innerText(), "");
+  };
+  await click("Anggaran");
+  await submit("Tambah komponen", {
+    doc: "PL",
+    id: "U",
+    work: "Dinding",
+    volume: "2",
+    workUnit: "m2",
+    category: "Upah",
+    name: "Pekerja",
+    unit: "OH",
+    price: "100000",
+    factor: "1",
+  });
+  await submit("Persetujuan", { doc: "OK" });
+  await click("Operasi");
+  await submit("Daftar regu", { doc: "G", name: "Bata", price: "100000" });
+  await click("Upah");
+  await submit("Rekap orang", { doc: "TS", period: "2026-01", quantity: "2" });
+  await submit("Posting upah", { doc: "PAY", tax: "0" });
+  await p.reload();
+  await click("Direksi");
+  assert.match(await p.locator("#stats").innerText(), /200.000/);
+  for (const size of [1280, 390]) {
+    await p.setViewportSize({ width: size, height: 850 });
+    let count = 0;
+    for (const g of await p
+      .locator("nav div:first-child button")
+      .allTextContents()) {
+      await click(g);
+      for (const label of await p
+        .locator("nav div:last-child button")
+        .allTextContents()) {
+        await click(label);
+        count++;
+        assert.equal(await p.locator("h1").innerText(), label);
+      }
+    }
+    assert.equal(count, 28);
+    console.log(size, count);
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

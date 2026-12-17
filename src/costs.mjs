@@ -26,6 +26,29 @@ function round(n, d) {
 export function ledger(events, { validateAppend = false } = {}) {
   const issues = new Map(),
     counts = new Map();
+  const crews = new Map(),
+    shifts = new Map(),
+    shiftKeys = new Set(),
+    assets = new Map(),
+    closes = [];
+  let taxDue = 0,
+    closed = "",
+    latest = "";
+  const taxAccount = "2300 Utang pajak upah";
+  function period(value) {
+    check(
+      typeof value === "string" &&
+        /^20\d{2}-(0[1-9]|1[0-2])$/.test(value) &&
+        value > closed,
+      "Periode harus YYYY-MM dan belum ditutup",
+    );
+    if (value > latest) latest = value;
+  }
+  function addBill(doc, id, party, amount, debit) {
+    payable = money(payable + amount);
+    bills.set(doc, { doc, id, party, amount, remaining: amount });
+    journal.push({ doc, id, debit, credit: "2100 Utang", amount });
+  }
   const postings = new Map();
   const wip = "1500 Pekerjaan berjalan",
     hpp = "5100 Harga pokok proyek";
@@ -201,6 +224,165 @@ export function ledger(events, { validateAppend = false } = {}) {
         post(cash, ar, amount);
       }
       c.received = money(c.received + amount);
+      continue;
+    }
+    if (type === "close") {
+      period(e.period);
+      text(e.reason);
+      check(!closed || e.period > closed, "Periode sudah ditutup");
+      check(
+        ![...counts.values()].some((c) => !c.stale && !c.decision),
+        "Tinjau opname tertunda terlebih dahulu",
+      );
+      check(
+        ![...shifts.values()].some((s) => !s.posted && s.period <= e.period),
+        "Proses rekap upah dahulu",
+      );
+      check(e.period >= latest, "Ada posting periode berikutnya");
+      for (const a of assets.values()) {
+        const n = (v) => Number(v.slice(0, 4)) * 12 + Number(v.slice(5));
+        check(
+          a.posted >= Math.min(a.months, n(e.period) - n(a.period) + 1),
+          "Penyusutan belum lengkap",
+        );
+      }
+      closed = e.period;
+      closes.push({ doc, period: closed, seq: index + 1, reason: e.reason });
+      continue;
+    }
+    if (type === "crew") {
+      text(e.name);
+      check(money(e.price) > 0);
+      crews.set(doc, { code: doc, name: e.name, price: e.price });
+      continue;
+    }
+    if (type === "timesheet") {
+      const crew = crews.get(e.crew);
+      const line = lines.get(id);
+      check(
+        approved &&
+          crew &&
+          line?.category === "Upah" &&
+          line.unit.toUpperCase() === "OH",
+        "Pilih regu dan komponen upah",
+      );
+      period(e.period);
+      const key = JSON.stringify([e.crew, id, e.period]);
+      check(
+        !shiftKeys.has(key),
+        "Rekap regu dan komponen periode ini sudah ada",
+      );
+      shiftKeys.add(key);
+      const gross = round(qty(e.quantity) * BigInt(crew.price), 1000n);
+      check(gross > 0);
+      shifts.set(doc, {
+        doc,
+        crew: e.crew,
+        id,
+        period: e.period,
+        quantity: e.quantity,
+        gross,
+      });
+      continue;
+    }
+    if (type === "payroll") {
+      const shift = shifts.get(e.reference);
+      check(shift && !shift.posted, "Rekap tidak tersedia");
+      period(shift.period);
+      const tax = money(e.tax);
+      check(tax < shift.gross, "Potongan harus kurang dari bruto");
+      const net = shift.gross - tax,
+        l = lines.get(shift.id);
+      shift.posted = doc;
+      shift.tax = tax;
+      shift.net = net;
+      l.actual = money(l.actual + shift.gross);
+      actual = money(actual + shift.gross);
+      l.used = money(l.used + Number(qty(shift.quantity)));
+      addBill(doc, l.id, shift.crew, net, wip);
+      if (tax) {
+        taxDue = money(taxDue + tax);
+        journal.push({
+          doc,
+          id: l.id,
+          debit: wip,
+          credit: taxAccount,
+          amount: tax,
+        });
+      }
+      continue;
+    }
+    if (type === "remit") {
+      const amount = money(e.amount);
+      check(
+        amount > 0 && amount <= taxDue,
+        "Setoran melebihi utang pajak atau nol",
+      );
+      text(e.reason);
+      taxDue -= amount;
+      journal.push({
+        doc,
+        id: "Pajak",
+        debit: taxAccount,
+        credit: "1110 Bank",
+        amount,
+      });
+      continue;
+    }
+    if (type === "asset") {
+      check(
+        approved && lines.get(id)?.category === "Alat",
+        "Pilih komponen alat",
+      );
+      text(e.name);
+      text(e.party);
+      period(e.period);
+      const amount = money(e.amount);
+      check(
+        Number.isInteger(e.months) &&
+          e.months > 0 &&
+          e.months <= 1200 &&
+          amount >= e.months,
+        "Masa manfaat tidak valid",
+      );
+      assets.set(doc, {
+        doc,
+        name: e.name,
+        id,
+        amount,
+        months: e.months,
+        period: e.period,
+        posted: 0,
+        accumulated: 0,
+      });
+      addBill(doc, id, e.party, amount, "1600 Aset tetap");
+      continue;
+    }
+    if (type === "depreciate") {
+      const asset = assets.get(e.reference);
+      check(asset && asset.posted < asset.months, "Aset tidak tersedia");
+      period(e.period);
+      const month = (v) => Number(v.slice(0, 4)) * 12 + Number(v.slice(5));
+      check(
+        month(e.period) === month(asset.period) + asset.posted,
+        "Penyusutan harus urut sejak bulan perolehan",
+      );
+      const accumulated = round(
+        BigInt(asset.amount) * BigInt(++asset.posted),
+        BigInt(asset.months),
+      );
+      const amount = accumulated - asset.accumulated;
+      asset.accumulated = accumulated;
+      const l = lines.get(asset.id);
+      l.actual = money(l.actual + amount);
+      actual = money(actual + amount);
+      journal.push({
+        doc,
+        id: l.id,
+        debit: wip,
+        credit: "1690 Akumulasi penyusutan",
+        amount,
+      });
       continue;
     }
     if (type === "warehouse") {
@@ -535,6 +717,11 @@ export function ledger(events, { validateAppend = false } = {}) {
   for (const key of ["debit", "credit", "balanceDebit", "balanceCredit"])
     totals[key] = balances.reduce((n, a) => money(n + a[key]), 0);
   return {
+    crews: [...crews.values()],
+    shifts: [...shifts.values()],
+    assets: [...assets.values()],
+    closes,
+    taxDue,
     postings: [...postings.values()],
     report: financialReport(balances),
     counts: [...counts.values()],
@@ -578,10 +765,10 @@ function financialReport(balances) {
     cost,
     gross,
     stockVariance,
-    result: gross + stockVariance,
+    result: gross + stockVariance || 0,
     wip: net("1500"),
     assets: net("1"),
-    liabilities: -net("2"),
+    liabilities: 0 - net("2"),
     cash,
     inflow: cash.reduce((n, a) => n + a.debit, 0),
     outflow: cash.reduce((n, a) => n + a.credit, 0),
@@ -604,4 +791,39 @@ export function accountEntries(journal, name) {
         balance,
       };
     });
+}
+
+export function indicators(s) {
+  const sum = (items, fn) => items.reduce((n, x) => money(n + fn(x)), 0);
+  const contracted = sum(s.contracts, (c) => c.amount),
+    received = sum(s.contracts, (c) => c.received);
+  const openPO = sum(s.orders, (o) => o.total - (o.invoiced ?? 0));
+  const exposure = money(s.actual + s.inventory + openPO);
+  const alerts = [];
+  for (const l of s.lines)
+    if (l.actual > l.limit || l.committed > l.limit)
+      alerts.push(`${l.id} · ${l.name}: melampaui plafon`);
+  if (s.report.wip)
+    alerts.push("Biaya berjalan belum seluruhnya dialokasikan ke HPP");
+  if (contracted && exposure > contracted)
+    alerts.push("Biaya dan komitmen melebihi nilai kontrak");
+  const gap = Math.max(0, money(s.payable + s.taxDue + openPO) - s.receivable);
+  if (gap)
+    alerts.push("Kewajiban dan sisa PO melebihi piutang yang dapat ditagih");
+  return {
+    contracted,
+    received,
+    openPO,
+    exposure,
+    gap,
+    alerts,
+    budget: s.budget,
+    actual: s.actual,
+    revenue: s.revenue,
+    result: s.report.result,
+    netCash: s.report.inflow - s.report.outflow,
+    payable: s.payable,
+    receivable: s.receivable,
+    held: s.held,
+  };
 }

@@ -13,5 +13,8 @@
   "scripts": {
     "test": "node --test ../tests/backend-validation.test.mjs",
     "start": "node src/server.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
   }
 }

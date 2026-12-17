@@ -1,4 +1,4 @@
-import { ledger } from "../../src/costs.mjs";
+import { ledger, indicators } from "../../src/costs.mjs";
 import { parseJsonBody, isUuid } from "./validation.mjs";
 export async function costs(sql, request, user, json) {
   const project = new URL(request.url).searchParams.get("project");
@@ -11,6 +11,22 @@ export async function costs(sql, request, user, json) {
       await tx`select p.organization_id,m.role from projects p join organization_memberships m using(organization_id)
     where p.id=${project} and m.user_id=${user} and m.status='active' for update of p,m`;
     if (!m) return json({ error: "Akses ditolak" }, 403);
+    if (
+      !write &&
+      new URL(request.url).searchParams.get("view") === "portfolio"
+    ) {
+      if (!["owner", "manager", "finance"].includes(m.role))
+        return json({ error: "Akses portofolio ditolak" }, 403);
+      const projects =
+        await tx`select p.code,p.name,coalesce(jsonb_agg(e.payload order by e.seq) filter(where e.seq is not null),'[]'::jsonb) events from projects p left join project_cost_events e on e.project_id=p.id and e.organization_id=p.organization_id where p.organization_id=${m.organization_id} group by p.id order by p.code`;
+      return json({
+        projects: projects.map(({ code, name, events }) => ({
+          code,
+          name,
+          ...indicators(ledger(events)),
+        })),
+      });
+    }
     const rows =
       await tx`select seq,actor,recorded_at,payload from project_cost_events where project_id=${project} order by seq`;
     const events = rows.map((r) => r.payload);
@@ -21,6 +37,13 @@ export async function costs(sql, request, user, json) {
       if (!event || typeof event.type !== "string")
         return json({ error: "Dokumen tidak valid" }, 400);
       const role = new Map([
+        ["crew", "hr"],
+        ["timesheet", "hr"],
+        ["payroll", "finance"],
+        ["remit", "finance"],
+        ["asset", "finance"],
+        ["depreciate", "finance"],
+        ["close", "manager"],
         ["plan", "estimator"],
         ["approve", "manager"],
         ["extension", "manager"],
@@ -56,6 +79,24 @@ export async function costs(sql, request, user, json) {
       )
         return json(
           { error: "Pemeriksa harus berbeda dari petugas opname" },
+          403,
+        );
+      if (
+        ["asset", "depreciate", "timesheet"].includes(event.type) &&
+        event.period > new Date().toISOString().slice(0, 7)
+      )
+        return json({ error: "Periode mendatang tidak dapat diposting" }, 400);
+      if (
+        event.type === "close" &&
+        event.period >= new Date().toISOString().slice(0, 7)
+      )
+        return json({ error: "Tutup bulan yang sudah berakhir saja" }, 400);
+      if (
+        event.type === "payroll" &&
+        rows.some((r) => r.payload.doc === event.reference && r.actor === user)
+      )
+        return json(
+          { error: "Petugas posting dan pembuat rekap harus berbeda" },
           403,
         );
       events.push(event);

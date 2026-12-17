@@ -27,3 +27,5 @@ jobs:
           docker run -d --name erp -p 127.0.0.1:8080:8080 -e NODE_ENV=test forma-erp:test
           curl --retry 8 --retry-all-errors --retry-delay 1 --fail http://127.0.0.1:8080/health
           FORMA_API_URL=http://127.0.0.1:8080 node --test tests/*.test.mjs
+      - name: Browser checks at desktop and mobile widths
+        run: CHROME_BIN=$(which google-chrome) node backend/browser.mjs

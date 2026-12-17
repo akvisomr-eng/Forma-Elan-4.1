@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ledger, accountEntries } from "../src/costs.mjs";
+import { ledger, indicators, accountEntries } from "../src/costs.mjs";
 const plan = {
   doc: "A",
   type: "plan",
@@ -396,4 +396,102 @@ test("reversal unlocks stock return without erasing original posting", () => {
   assert.equal(s.report.cost, 0);
   assert.equal(s.report.wip, 0);
   assert.equal(s.postings[0].reversal, "REV");
+});
+const crew = { type: "crew", doc: "TEAM", name: "Regu A", price: 120000 };
+const shift = {
+  type: "timesheet",
+  doc: "TS",
+  id: "U",
+  period: "2026-01",
+  crew: "TEAM",
+  quantity: 2.5,
+};
+const payroll = {
+  type: "payroll",
+  doc: "PAYROLL",
+  reference: "TS",
+  tax: 10000,
+};
+const close = {
+  type: "close",
+  doc: "CLOSE",
+  period: "2026-01",
+  reason: "Verified",
+};
+test("payroll accrues gross once; net and tax settle separately", () => {
+  const events = [...base, crew, shift, payroll];
+  const s = ledger(events);
+  assert.equal(s.actual, 300000);
+  assert.equal(s.payable, 290000);
+  assert.equal(s.taxDue, 10000);
+  assert.equal(s.report.wip, 300000);
+  const paid = ledger([
+    ...events,
+    { ...pay, invoice: "PAYROLL", amount: 290000 },
+    { type: "remit", doc: "TAX", amount: 10000, reason: "Slip" },
+  ]);
+  assert.equal(paid.report.outflow, 300000);
+  assert.equal(paid.taxDue + paid.payable, 0);
+  assert.equal(
+    paid.report.assets,
+    paid.report.liabilities + paid.report.result,
+  );
+  assert.throws(() => ledger([...events, { ...payroll, doc: "DUP" }]));
+  assert.throws(() => ledger([...events, { ...shift, doc: "DUP" }]));
+});
+test("snapshot blocks incomplete payroll and later backdating", () => {
+  assert.throws(() => ledger([...base, crew, shift, close]));
+  const history = [...base, crew, shift, payroll, close];
+  const s = ledger([...history, buy]);
+  assert.equal(ledger(history.slice(0, s.closes[0].seq)).inventory, 0);
+  assert.throws(() =>
+    ledger([...history, { ...shift, doc: "S2", period: "2025-12" }]),
+  );
+});
+const asset = {
+  type: "asset",
+  id: "E",
+  doc: "E1",
+  name: "Mixer",
+  period: "2026-01",
+  amount: 100000,
+  months: 3,
+  party: "Vendor",
+};
+const fixed = [
+  { ...plan, id: "E", category: "Alat" },
+  { type: "approve", doc: "OK" },
+  asset,
+];
+const dep = {
+  type: "depreciate",
+  doc: "JAN",
+  reference: "E1",
+  period: "2026-01",
+};
+test("asset depreciation rounds cumulatively, prevents gaps and duplicate months", () => {
+  assert.equal(ledger(fixed).actual, 0);
+  assert.throws(() => ledger([...fixed, close]));
+  assert.throws(() => ledger([...fixed, dep, { ...dep, doc: "DUP" }]));
+  assert.throws(() => ledger([...fixed, { ...dep, period: "2026-02" }]));
+  const s = ledger([
+    ...fixed,
+    dep,
+    close,
+    { ...dep, doc: "FEB", period: "2026-02" },
+    { ...dep, doc: "MAR", period: "2026-03" },
+  ]);
+  assert.equal(s.actual, 100000);
+  assert.equal(s.assets[0].accumulated, 100000);
+  assert.equal(s.report.assets, s.payable);
+});
+test("dashboard exposure does not double count deliveries or issues", () => {
+  const s = indicators(ledger([...procurement, incoming]));
+  assert.equal(s.exposure, 100002);
+  assert.equal(s.openPO, 75001);
+  assert.equal(s.gap, 100002);
+  const f = indicators(ledger(earned));
+  assert.equal(f.received, 950000);
+  assert.equal(f.contracted, 1000000);
+  assert.equal(f.exposure, 100000);
 });
