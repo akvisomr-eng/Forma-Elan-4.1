@@ -9,26 +9,23 @@ on:
     types: [completed]
     branches: [main]
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 jobs:
-  deploy:
-    concurrency:
-      group: pages
-      cancel-in-progress: false
+  build:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+      artifact_name: ${{ steps.identity.outputs.name }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Check site and construction calculations before deployment
@@ -36,18 +33,61 @@ jobs:
           node scripts/check-site.mjs
           node --test tests/construction-estimator.test.mjs
       - name: Configure Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Assemble public website files only
         run: |
           if bash scripts/check-edge.sh; then export ENABLE_CLOUD=1; else echo "::warning::Edge unavailable; publishing demo only"; fi
           bash scripts/build-pages.sh
+      - name: Identify this build attempt
+        id: identity
+        run: echo "name=github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Upload static site
-        uses: actions/upload-pages-artifact@v3
+        id: upload
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
+          name: ${{ steps.identity.outputs.name }}
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Verify uploaded artifact is visible for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && -n "$ARTIFACT_NAME" ]]
+          for delay in 0 2 4 8 16 30; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" |
+              jq -e --arg id "$ARTIFACT_ID" --arg name "$ARTIFACT_NAME" '
+                [.artifacts[] | select(.name == $name)] |
+                length == 1 and (.[0].id|tostring) == $id and
+                .[0].expired == false and .[0].size_in_bytes > 0' >/dev/null; then
+              exit 0
+            fi
+          done
+          echo "::error::Pages artifact $ARTIFACT_NAME ($ARTIFACT_ID) missing or invalid after 60 seconds"
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
 
       - name: Smoke-test deployed public URLs
         env:
