@@ -24,6 +24,8 @@ function round(n, d) {
 }
 // Only enforce new purchasing caps on append: old documents remain replayable.
 export function ledger(events, { validateAppend = false } = {}) {
+  const issues = new Map(),
+    counts = new Map();
   const warehouses = new Map([["PUSAT", "Gudang pusat"]]),
     bins = new Map(),
     movements = [];
@@ -33,6 +35,8 @@ export function ledger(events, { validateAppend = false } = {}) {
     const balance = (bins.get(key)?.balance ?? 0) + delta;
     check(balance >= 0, "Stok gudang tidak cukup");
     const entry = { doc, id, location, delta, balance: money(balance) };
+    for (const c of counts.values())
+      if (!c.decision && c.location === location && c.id === id) c.stale = true;
     bins.set(key, entry);
     movements.push(entry);
   }
@@ -134,6 +138,71 @@ export function ledger(events, { validateAppend = false } = {}) {
       });
       continue;
     }
+    if (type === "return") {
+      const origin = issues.get(e.issue);
+      check(origin, "Bukti pemakaian tidak ditemukan");
+      text(e.reason);
+      const q = Number(qty(e.quantity));
+      check(q <= origin.left, "Retur melebihi sisa pemakaian");
+      const amount = round(
+        BigInt(origin.value) * BigInt(q),
+        BigInt(origin.left),
+      );
+      check(
+        amount > 0 && (q === origin.left || amount < origin.value),
+        "Gunakan jumlah retur lebih besar atau penuh",
+      );
+      const l = lines.get(origin.id);
+      move(doc, l.id, e.location, q);
+      origin.left -= q;
+      origin.value -= amount;
+      l.stock = money(l.stock + q);
+      l.value = money(l.value + amount);
+      inventory = money(inventory + amount);
+      l.actual -= amount;
+      actual -= amount;
+      l.used -= q;
+      journal.push({
+        doc,
+        id: l.id,
+        debit: "1300 Persediaan",
+        credit: "1500 Pekerjaan berjalan",
+        amount,
+      });
+      continue;
+    }
+    if (type === "reconcile") {
+      const c = counts.get(e.count);
+      check(c && !c.decision, "Opname tidak tersedia");
+      text(e.reason);
+      check(["Setujui", "Tolak"].includes(e.decision), "Keputusan tidak valid");
+      c.decision = e.decision;
+      c.approval = doc;
+      if (e.decision === "Tolak") continue;
+      check(!c.stale, "Ada mutasi baru, lakukan opname ulang");
+      if (!c.delta) continue;
+      const l = lines.get(c.id),
+        gain = c.delta > 0;
+      const amount = l.stock
+        ? round(BigInt(l.value) * BigInt(Math.abs(c.delta)), BigInt(l.stock))
+        : round(BigInt(l.price) * BigInt(c.delta), 1000n);
+      check(
+        amount > 0 && (gain || l.stock === -c.delta || amount < l.value),
+        "Nilai penyesuaian tidak valid",
+      );
+      move(doc, c.id, c.location, c.delta);
+      l.stock = money(l.stock + c.delta);
+      l.value = money(l.value + (gain ? amount : -amount));
+      inventory = money(inventory + (gain ? amount : -amount));
+      journal.push({
+        doc,
+        id: c.id,
+        debit: gain ? "1300 Persediaan" : "5900 Selisih kurang stok",
+        credit: gain ? "4900 Selisih lebih stok" : "1300 Persediaan",
+        amount,
+      });
+      continue;
+    }
     text(id);
     if (type === "plan") {
       check(
@@ -167,6 +236,28 @@ export function ledger(events, { validateAppend = false } = {}) {
     }
     const l = lines.get(id);
     check(approved && l, "Sahkan RAB dan pilih komponen");
+    if (type === "count") {
+      check(
+        l.category === "Material" && warehouses.has(e.location),
+        "Gudang atau material tidak valid",
+      );
+      text(e.reason);
+      const physical = e.quantity === 0 ? 0 : Number(qty(e.quantity));
+      const book = bins.get(JSON.stringify([e.location, id]))?.balance ?? 0;
+      for (const c of counts.values())
+        if (!c.decision && c.location === e.location && c.id === id)
+          c.stale = true;
+      counts.set(doc, {
+        doc,
+        id,
+        location: e.location,
+        book,
+        physical,
+        delta: physical - book,
+        reason: e.reason,
+      });
+      continue;
+    }
     if (type === "extension") {
       check(l.category === "Material", "Tambahan hanya untuk material");
       text(e.reason);
@@ -216,6 +307,7 @@ export function ledger(events, { validateAppend = false } = {}) {
       amount = round(BigInt(l.value) * q, BigInt(l.stock));
       credit = "1300 Persediaan";
       move(doc, id, raw.location ?? "PUSAT", -Number(q));
+      issues.set(doc, { doc, id, left: Number(q), value: amount });
       l.stock -= Number(q);
       l.value -= amount;
       inventory -= amount;
@@ -275,6 +367,8 @@ export function ledger(events, { validateAppend = false } = {}) {
   for (const key of ["debit", "credit", "balanceDebit", "balanceCredit"])
     totals[key] = balances.reduce((n, a) => money(n + a[key]), 0);
   return {
+    counts: [...counts.values()],
+    issues: [...issues.values()],
     warehouses: [...warehouses].map(([code, name]) => ({ code, name })),
     bins: [...bins.values()],
     movements,

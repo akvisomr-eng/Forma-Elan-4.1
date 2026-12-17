@@ -217,3 +217,68 @@ test("location balance protects against overdrafts even with sufficient total st
   const s = ledger([...procurement, depot, { ...incoming, location: "G2" }]);
   assert.equal(s.bins[0].location, "G2");
 });
+const count = {
+  type: "count",
+  doc: "OP1",
+  id: "M",
+  location: "PUSAT",
+  quantity: 1,
+  reason: "Fisik",
+};
+const approveCount = {
+  type: "reconcile",
+  doc: "AD1",
+  count: "OP1",
+  decision: "Setujui",
+  reason: "Diperiksa",
+};
+test("count only posts after approval, preserving payable and project costs", () => {
+  const events = [...base, buy, count];
+  assert.equal(ledger(events).inventory, 100000);
+  const s = ledger([...events, approveCount]);
+  assert.equal(s.inventory, 50000);
+  assert.equal(s.actual, 0);
+  assert.equal(s.payable, 100000);
+  assert.equal(s.totals.debit, s.totals.credit);
+  assert.throws(() => ledger([...events, use, approveCount]));
+  assert.throws(() =>
+    ledger([...events, approveCount, { ...approveCount, doc: "AD2" }]),
+  );
+});
+test("zero count, surplus and rejection", () => {
+  assert.equal(
+    ledger([...base, buy, { ...count, quantity: 0 }, approveCount]).inventory,
+    0,
+  );
+  assert.equal(ledger([...base, count, approveCount]).inventory, 60000);
+  assert.equal(
+    ledger([...base, buy, count, { ...approveCount, decision: "Tolak" }])
+      .inventory,
+    100000,
+  );
+});
+test("partial project returns reverse original issue cost after price changes", () => {
+  const r = {
+    type: "return",
+    doc: "RT",
+    issue: "I",
+    location: "G2",
+    quantity: 0.5,
+    reason: "Sisa",
+  };
+  const events = [
+    ...base,
+    depot,
+    buy,
+    use,
+    { ...buy, doc: "R3", price: 90000 },
+    r,
+  ];
+  const s = ledger(events);
+  assert.equal(s.actual, 25000);
+  assert.equal(s.inventory, 255000);
+  assert.equal(s.payable, 280000);
+  assert.equal(s.lines[0].used, 500);
+  assert.throws(() => ledger([...events, { ...r, doc: "RT2", quantity: 1 }]));
+  assert.equal(ledger([...events, { ...r, doc: "RT2" }]).actual, 0);
+});

@@ -46,6 +46,57 @@ try {
       assert.equal((await call(user, depot)).status, 409);
       assert.equal((await call(user, depot, 1)).status, 400);
       assert.deepEqual((await call(user)).data.rows[0].payload, depot);
+      await tx`update organization_memberships set role='owner' where user_id=${user}`;
+      const [{ id: reviewer }] =
+        await tx`insert into user_profiles(auth_provider,auth_subject) values('supabase','reviewer') returning id`;
+      await tx`insert into organization_memberships values(${org},${reviewer},'manager','active')`;
+      const plan = {
+        type: "plan",
+        id: "A",
+        doc: "P",
+        name: "Bata",
+        category: "Material",
+        factor: 1,
+        volume: 10,
+        unit: "buah",
+        work: "Dinding",
+        workUnit: "m2",
+        price: 1000,
+      };
+      assert.equal((await call(user, plan, 1)).status, 200);
+      assert.equal(
+        (await call(user, { type: "approve", doc: "OK" }, 2)).status,
+        200,
+      );
+      assert.equal(
+        (
+          await call(
+            user,
+            {
+              type: "count",
+              doc: "O",
+              location: "G2",
+              id: "A",
+              quantity: 2,
+              reason: "Fisik",
+            },
+            3,
+          )
+        ).status,
+        200,
+      );
+      const review = {
+        type: "reconcile",
+        count: "O",
+        doc: "REV",
+        reason: "Sesuai",
+        decision: "Setujui",
+      };
+      assert.equal((await call(user, review, 4)).status, 403);
+      assert.equal(
+        (await call(reviewer, review, 4)).data.summary.inventory,
+        2000,
+      );
       await assert.rejects(
         tx.savepoint((t) => t`delete from project_cost_events`),
         /append only/,

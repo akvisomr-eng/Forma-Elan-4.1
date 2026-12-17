@@ -82,7 +82,7 @@ function form(type, title, fields) {
     else if (opts) {
       input.type = "number";
       input.step = opts;
-      input.min = type === "extension" ? 0 : opts;
+      input.min = type === "count" || type === "extension" ? 0 : opts;
     }
   }
   const button = add(
@@ -127,6 +127,8 @@ function form(type, title, fields) {
 }
 function render() {
   const {
+    counts,
+    issues,
     warehouses,
     bins,
     movements,
@@ -172,6 +174,8 @@ function render() {
     "Kontrol anggaran",
     "Gudang",
     "Kartu stok",
+    "Opname",
+    "Retur proyek",
   ].forEach((label, i) => {
     const b = add($("nav"), "button", label);
     if (i === tab) b.className = "active";
@@ -203,6 +207,8 @@ function render() {
       "Kode|Material|Volume awal|Tambahan|Dipesan / diminta|Sisa volume|RAB awal|Plafon|Komitmen|Sisa plafon",
       "Kode gudang|Lokasi|Kode material|Material|Saldo|Satuan",
       "Bukti|Gudang|Kode|Masuk|Keluar|Saldo|Satuan",
+      "Bukti|Gudang|Material|Buku|Fisik|Selisih|Satuan|Catatan|Status|Bukti keputusan",
+      "Bukti pemakaian|Kode|Material|Sisa dapat diretur|Satuan|Nilai sisa",
     ]
       .at(tab)
       .split("|"),
@@ -253,7 +259,7 @@ function render() {
         p.invoice,
         p.method,
         p.type === "payment" ? rp(p.amount) : "",
-        p.po ?? p.pr ?? p.vendor,
+        p.count ?? p.issue ?? p.po ?? p.pr ?? p.vendor,
         p.type === "extension" ? rp(p.amount) : "",
         p.reason,
       ]),
@@ -316,6 +322,70 @@ function render() {
   const locations = warehouses.map((w) => w.code),
     locationField = ["location", "Gudang", locations];
   const materials = new Map(lines.map((l) => [l.id, l]));
+  if (tab === 11) {
+    for (const c of counts)
+      row([
+        c.doc,
+        c.location,
+        c.id,
+        c.book / 1000,
+        c.physical / 1000,
+        c.delta / 1000,
+        materials.get(c.id).unit,
+        c.reason,
+        c.decision ?? (c.stale ? "Perlu hitung ulang" : "Menunggu"),
+        c.approval ?? "—",
+      ]);
+    if (!approved || !mat.length) {
+      add($("section"), "p", "Sahkan RAB berisi material terlebih dahulu.");
+      return;
+    }
+    form("count", "Hitung fisik", [
+      ["id", "Material", mat],
+      locationField,
+      ["quantity", "Stok fisik", 0.001],
+      ["reason", "Catatan"],
+    ]);
+    const pending = counts.filter((c) => !c.decision && !c.stale);
+    if (pending.length)
+      form("reconcile", "Tinjauan manajer", [
+        ["count", "Bukti opname", pending.map((c) => c.doc)],
+        ["decision", "Keputusan", ["Tolak", "Setujui"]],
+        ["reason", "Alasan"],
+      ]);
+    add(
+      $("section"),
+      "p",
+      "Nilai selisih memakai biaya rata-rata proyek saat persetujuan, atau harga RAB bila stok kosong.",
+    );
+    return;
+  }
+  if (tab === 12) {
+    for (const i of issues)
+      row([
+        i.doc,
+        i.id,
+        materials.get(i.id).name,
+        i.left / 1000,
+        materials.get(i.id).unit,
+        rp(i.value),
+      ]);
+    const open = issues.filter((i) => i.left > 0);
+    if (open.length)
+      form("return", "Kembali ke gudang", [
+        ["issue", "Bukti pemakaian", open.map((i) => i.doc)],
+        locationField,
+        qty,
+        ["reason", "Alasan"],
+      ]);
+    else
+      add(
+        $("section"),
+        "p",
+        "Tidak ada sisa pemakaian yang dapat dikembalikan.",
+      );
+    return;
+  }
   if (tab === 9) {
     for (const w of warehouses) {
       const stock = bins.filter((b) => b.location === w.code);

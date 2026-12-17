@@ -31,6 +31,9 @@ export async function costs(sql, request, user, json) {
         ["issue", "warehouse"],
         ["warehouse", "manager"],
         ["transfer", "warehouse"],
+        ["count", "warehouse"],
+        ["return", "warehouse"],
+        ["reconcile", "manager"],
         ["service", "finance"],
         ["payment", "finance"],
       ]);
@@ -39,6 +42,14 @@ export async function costs(sql, request, user, json) {
         (m.role !== "owner" && role.get(event.type) !== m.role)
       )
         return json({ error: "Peran tidak sesuai" }, 403);
+      if (
+        event.type === "reconcile" &&
+        rows.some((r) => r.payload.doc === event.count && r.actor === user)
+      )
+        return json(
+          { error: "Pemeriksa harus berbeda dari petugas opname" },
+          403,
+        );
       events.push(event);
       try {
         ledger(events, { validateAppend: true });

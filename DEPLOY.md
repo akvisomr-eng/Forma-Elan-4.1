@@ -14,7 +14,10 @@ Container menjalankan **RAB dan API** pada satu origin, bukan situs pemasaran. G
 5. Sebelum go-live: verifikasi login asli, penolakan lintas organisasi, setiap peran, satu siklus PR–PO–penerimaan–transfer–pemakaian–pembayaran dan muat ulang dari browser lain. Pastikan jurnal seimbang. Uji restore backup. Jangan rilis jika salah satu gagal. Mode produksi tidak memakai localStorage untuk transaksi.
 
 ## Gudang dan kompatibilitas
-Manager/owner membuat `warehouse` (doc=kode unik, name). Warehouse/owner mencatat `transfer` (doc,id,quantity,location,destination) langsung dalam satu proyek; `delivery` dan `issue` memakai location. Mutasi lama tanpa lokasi diasumsikan PUSAT. Konfirmasi saldo fisik awal sebelum migrasi operasional. Kuantitas per gudang, rata-rata biaya per komponen proyek. Transfer bukan biaya atau pembelian baru. Belum ada barang dalam perjalanan, opname, retur atau perpindahan antarproyek.
+Manager/owner membuat `warehouse` (doc=kode unik, name). Warehouse/owner mencatat `transfer` (doc,id,quantity,location,destination) langsung dalam satu proyek; `delivery` dan `issue` memakai location. Mutasi lama tanpa lokasi diasumsikan PUSAT. Konfirmasi saldo fisik awal sebelum migrasi operasional. Kuantitas per gudang, rata-rata biaya per komponen proyek. Transfer bukan biaya atau pembelian baru. Belum ada barang dalam perjalanan, retur pemasok atau perpindahan antarproyek.
 
 ## Rollback
 Hentikan penulisan, simpan snapshot dan periksa jenis event terbaru. Hanya rollback ke image yang dapat membaca seluruh riwayat. Setelah event gudang ditulis, gunakan perbaikan maju jika image sebelumnya tidak kompatibel. Jangan hapus dokumen untuk memulihkan layanan.
+
+## Opname dan retur proyek
+Petugas warehouse mencatat `count` per material dan lokasi. Manager atau owner yang berbeda mencatat `reconcile` beserta keputusan dan alasan. Mutasi lokasi atau hitungan baru membatalkan kelayakan persetujuan hitungan lama. Simulasi lokal tidak memisahkan pengguna. Selisih disetujui menggunakan rata-rata proyek saat posting (harga RAB bila stok nol) dan akun 4900/5900; validasi kebijakan tersebut dengan akuntan sebelum produksi. `return` oleh warehouse mengembalikan sisa pemakaian ke gudang pada nilai bukti awal, bukan retur pembelian. Deploy API dan browser bersamaan; versi lama tidak mengenali ketiga jenis bukti ini.
