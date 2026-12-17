@@ -59,3 +59,77 @@ test("AR estimate validates flat perpendicular corners", () => {
   assert.throws(() => floorEstimate([a, b, { ...c, y: 1 }]));
   assert.throws(() => floorEstimate([a, b, a]));
 });
+import { surveyBoq } from "../src/costs.mjs";
+test("BOQ from survey is atomic, server derived, unique and blocked after approval", () => {
+  const payload = {
+    surveyor: "A",
+    room: { roomName: "Salon", width: 3, length: 4, height: 2.8 },
+    brief: {},
+    design: { room, items: [], paint: "#123456", fabric: "#112233" },
+  };
+  const a = { type: "surveyDesign", doc: "D", payload },
+    b = {
+      type: "surveyPlan",
+      source: "D",
+      doc: "B",
+      rates: [
+        { price: 100000, factor: 1.1 },
+        { price: 10000, factor: 1 },
+      ],
+    };
+  assert.deepEqual(
+    surveyBoq(payload).map((l) => l.volume),
+    [12, 39.2],
+  );
+  const s = ledger([a, b]);
+  assert.equal(s.budget, 1712000);
+  assert.equal(s.journal.length, 0);
+  assert.throws(() => ledger([a, b, { ...b, doc: "B2" }]));
+  assert.throws(() => ledger([a, { ...b, rates: [] }]));
+  assert.throws(
+    () =>
+      ledger([
+        a,
+        b,
+        { type: "approve", doc: "A" },
+        { ...a, doc: "D2" },
+        { ...b, source: "D2", doc: "B2" },
+      ]),
+    /terkunci/,
+  );
+});
+test("cabinet recipe replaces finished units, aggregates panels and replays from survey", () => {
+  const payload = {
+    surveyor: "A",
+    room: { roomName: "Salon", width: 3, length: 4, height: 2.8 },
+    brief: {},
+    design: {
+      room,
+      items: [fit("counter", room)],
+      paint: "#123456",
+      fabric: "#112233",
+    },
+  };
+  const recipe = "cabinet-v1";
+  const lines = surveyBoq(payload, recipe);
+  assert.deepEqual(
+    lines.map((l) => l.volume),
+    [12, 39.2, 5.07, 2.7, 2.7, 15, 10, 5, 1.95],
+  );
+  assert.equal(surveyBoq(payload).at(-1).unit, "unit");
+  assert.throws(() => surveyBoq(payload, "unknown"));
+  payload.design.items = [fit("counter", room, undefined, true)];
+  assert.deepEqual(surveyBoq(payload, recipe), lines);
+  const state = ledger([
+    { type: "surveyDesign", doc: "D", payload },
+    {
+      type: "surveyPlan",
+      doc: "B",
+      source: "D",
+      recipe,
+      rates: lines.map(() => ({ price: 1000, factor: 1 })),
+    },
+  ]);
+  assert.equal(state.lines.length, 9);
+  assert.equal(state.budget, 93620);
+});

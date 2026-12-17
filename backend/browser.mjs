@@ -100,7 +100,7 @@ try {
       length: "4",
       width: "3",
       height: "2.8",
-      needs: "Sofa",
+      needs: "Lemari",
     }))
       await studio.locator("#" + key).fill(value);
     await studio.locator("#generate").click();
@@ -122,6 +122,10 @@ try {
       .first()
       .click();
     await studio.getByText("Revisi dimuat.", { exact: false }).waitFor();
+    await click("Hitung BOQ");
+    await p.getByText(/Lantai .*12 m²/).first().waitFor();
+    await click("Urai lemari & kitchen set menjadi bahan");
+    await p.getByText(/Panel bodi 18 mm/).first().waitFor();
     const demo = await p.evaluate(() => localStorage.getItem("fe41-demo"));
     let created = false;
     const saved = [];

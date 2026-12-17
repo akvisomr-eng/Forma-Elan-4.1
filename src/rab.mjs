@@ -1,4 +1,6 @@
 import {
+  surveyBoq,
+  planAmount,
   parseBankCsv,
   bankHeader,
   ledger,
@@ -217,8 +219,14 @@ function form(type, title, fields) {
 }
 async function save(event) {
   if (live && !token) throw Error("Silakan masuk");
-  if (token) rows = await api(event);
-  else {
+  if (token) {
+    const project = url,
+      session = token;
+    const next = await api(event);
+    if (project !== url || session !== token)
+      throw Error("Proyek berubah, muat ulang untuk memeriksa status");
+    rows = next;
+  } else {
     const next = [
       ...rows,
       {
@@ -635,6 +643,115 @@ function render() {
     frame.title = "Studio survei";
     frame.allow = "camera; xr-spatial-tracking";
     frame.style.cssText = "width:100%;height:82vh;border:0";
+    const panel = add($("#actions"), "div");
+    function preview(source, p, index, recipe = "unit") {
+      panel.replaceChildren();
+      add(panel, "h3", `BOQ · ${p.room.roomName} · revisi ${index + 1}`);
+      add(
+        panel,
+        "p",
+        "Luas bruto tanpa pengurangan bukaan. Cat dihitung per m². Periksa ukuran dan koefisien termasuk susut. Impor menambah anggaran, bukan mengganti baris lama.",
+      );
+      const locked =
+        approved ||
+        rows.some(
+          (r) => r.payload.type === "surveyPlan" && r.payload.source === source,
+        );
+      const f = add(panel, "form");
+      if (p.design.items.some((i) => ["wardrobe", "counter"].includes(i.key))) {
+        const toggle = add(
+          panel,
+          "button",
+          recipe === "unit"
+            ? "Urai lemari & kitchen set menjadi bahan"
+            : "Kembali ke harga per unit",
+        );
+        panel.insertBefore(toggle, f);
+        toggle.onclick = () => {
+          if (
+            f.querySelector("input:valid") &&
+            [...f.querySelectorAll("input")].some(
+              (el) => el.value !== el.defaultValue,
+            ) &&
+            !confirm(
+              "Ganti metode dan hapus harga serta koefisien yang sudah diisi?",
+            )
+          )
+            return;
+          preview(source, p, index, recipe === "unit" ? "cabinet-v1" : "unit");
+        };
+        if (recipe === "cabinet-v1")
+          add(
+            f,
+            "p",
+            "Estimasi bruto, bukan daftar potong. Bodi: dua sisi, atas dan bawah. Pintu maks. 60 cm, 1 handle, 2 engsel (4 jika tinggi > 1,5 m). Edging keliling pintu. Top table khusus kitchen set. Belum termasuk rak, sekat, laci, upah dan susut.",
+          );
+      }
+      const inputs = surveyBoq(p, recipe).map((l) => {
+        const box = add(f, "div");
+        add(box, "b", `${l.name} · ${l.volume} ${l.unit}`);
+        function number(label, min) {
+          const el = add(add(box, "label", label), "input");
+          el.type = "number";
+          el.step = el.min = min;
+          el.required = true;
+          return el;
+        }
+        const factor = number("Koefisien", "0.001");
+        factor.defaultValue = "1";
+        const price = number("Rp / " + l.unit, "1");
+        return { factor, price, volume: l.volume };
+      });
+      const total = add(f, "strong", "Isi harga satuan");
+      f.oninput = () => {
+        try {
+          total.textContent =
+            "Total " +
+            rp(
+              inputs.reduce(
+                (n, i) =>
+                  n +
+                  planAmount({
+                    volume: i.volume,
+                    factor: i.factor.valueAsNumber,
+                    price: i.price.valueAsNumber,
+                  }),
+                0,
+              ),
+            );
+        } catch {
+          total.textContent = "Lengkapi harga dan koefisien yang valid";
+        }
+      };
+      if (locked) {
+        add(f, "p", "RAB terkunci atau revisi sudah diimpor.");
+        f.onsubmit = (e) => e.preventDefault();
+      } else {
+        const submit = add(f, "button", "Tambahkan semua ke RAB");
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          submit.disabled = true;
+          try {
+            await save({
+              type: "surveyPlan",
+              recipe,
+              source,
+              doc: "BOQ-" + crypto.randomUUID(),
+              rates: inputs.map(({ factor, price }) => ({
+                factor: factor.valueAsNumber,
+                price: price.valueAsNumber,
+              })),
+            });
+            render();
+            $("output").textContent = "Komponen tersimpan di Anggaran.";
+          } catch (err) {
+            error(err);
+            submit.disabled = false;
+          }
+        };
+      }
+      panel.scrollIntoView();
+    }
     const list = () => {
       while (table.rows.length > 1) table.deleteRow(1);
       for (const [index, r] of [...rows.entries()]
@@ -656,6 +773,8 @@ function render() {
           "button",
           "Buka",
         );
+        add(b.parentNode, "button", "Hitung BOQ").onclick = () =>
+          preview(r.payload.doc, p, index);
         b.onclick = () => {
           frame.contentWindow.postMessage(
             { kind: "studio-load", payload: p },
@@ -674,6 +793,7 @@ function render() {
       }
     });
     observer.observe($("#actions"), { childList: true });
+    const projectUrl = url;
     let queue = Promise.resolve();
     window.addEventListener(
       "message",
@@ -687,6 +807,7 @@ function render() {
           return;
         const { payload, serial } = event.data;
         queue = queue.then(async () => {
+          if (!frame.isConnected || url !== projectUrl) return;
           let ok = false,
             message;
           try {
