@@ -1,4 +1,5 @@
 import {
+  nestPanels,
   cabinetPanels,
   surveyBoq,
   planAmount,
@@ -709,6 +710,75 @@ function render() {
           const wrap = add(details, "div");
           wrap.style.overflowX = "auto";
           const grid = add(wrap, "table");
+          const sim = add(details, "details");
+          add(sim, "summary", "Simulasi susunan lembar");
+          add(
+            sim,
+            "p",
+            "Lembar 1220 × 2440 mm. Sisa bruto termasuk jalur potong. Pintu dipisahkan dari bodi. Perkiraan, bukan pola optimal atau pesanan pembelian.",
+          );
+          const gap = add(add(sim, "label", "Lebar potong (mm)"), "input");
+          gap.type = "number";
+          gap.min = 0;
+          gap.max = 20;
+          gap.value = 3;
+          const rotation = add(
+            add(sim, "label", "Izinkan rotasi 90°"),
+            "input",
+          );
+          rotation.type = "checkbox";
+          rotation.checked = true;
+          const result = add(sim, "div");
+          function recalc() {
+            result.replaceChildren();
+            if (!gap.value || !gap.checkValidity()) {
+              add(result, "p", "Isi bilangan bulat 0–20 mm");
+              return;
+            }
+            const { sheets, pending } = nestPanels(
+              parts,
+              gap.valueAsNumber,
+              rotation.checked,
+            );
+            add(
+              result,
+              "b",
+              `${pending.length ? "Estimasi parsial" : "Estimasi"}: ${sheets.length} lembar · ${pending.reduce((n, p) => n + p.count, 0)} panel belum tertata`,
+            );
+            for (const p of pending)
+              add(
+                result,
+                "p",
+                `#${p.object} ${p.part}: ${p.count} × ${p.w}×${p.h} mm — tinjau ukuran atau rotasi`,
+              );
+            sheets.forEach((s, i) => {
+              const group = add(result, "details");
+              add(
+                group,
+                "summary",
+                `${i + 1}. ${s.stock} · ${s.cuts.length} panel · sisa bruto ${(s.unused / 1e6).toFixed(3)} m²`,
+              );
+              const canvas = add(group, "canvas");
+              canvas.width = 305;
+              canvas.height = 610;
+              canvas.style.cssText =
+                "max-width:100%;height:auto;background:#eee";
+              const ctx = canvas.getContext("2d");
+              s.cuts.forEach((c, j) => {
+                ctx.fillStyle = j % 2 ? "#345a60" : "#82542d";
+                ctx.fillRect(c.x / 4, c.y / 4, c.w / 4, c.h / 4);
+                ctx.fillStyle = "#fff";
+                ctx.fillText(String(j + 1), c.x / 4 + 3, c.y / 4 + 12);
+                add(
+                  group,
+                  "p",
+                  `${j + 1}. #${c.object} ${c.part} · ${c.w}×${c.h} mm · X ${c.x}, Y ${c.y}`,
+                );
+              });
+            });
+          }
+          sim.oninput = recalc;
+          recalc();
           for (const values of [headings, ...parts]) {
             const tr = add(grid, "tr");
             for (const value of values)
