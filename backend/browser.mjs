@@ -130,6 +130,13 @@ try {
       await studio.locator("#itemInfo").innerText(),
       /1800 mm · MDF/,
     );
+    await studio.locator("#undoObj").click();
+    assert.doesNotMatch(await studio.locator("#itemInfo").innerText(), /MDF/);
+    await studio.locator("#redoObj").click();
+    assert.match(
+      await studio.locator("#itemInfo").innerText(),
+      /1800 mm · MDF/,
+    );
     await studio.locator("#model").click();
     if ((await studio.locator("#viewport canvas").count()) === 2)
       assert.equal(await studio.locator("#drawing").isHidden(), true);

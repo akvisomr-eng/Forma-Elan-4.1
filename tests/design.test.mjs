@@ -189,3 +189,11 @@ test("sheet simulation separates finishes, reserves kerf, reports oversized and 
     }
   }
 });
+test("vertical stacking allows touching faces but rejects penetration and ceiling overflow", () => {
+  const base = fit("counter", room);
+  place(base, room, 1.5, 1, []);
+  const copy = { ...base, lift: base.h };
+  assert.ok(place(copy, room, 1.5, 1, [base]));
+  for (const lift of [0.899, 2])
+    assert.equal(place({ ...copy, lift }, room, 1.5, 1, [base]), false);
+});

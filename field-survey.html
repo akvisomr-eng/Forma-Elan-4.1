@@ -50,9 +50,10 @@
 <div id="viewport"><canvas id="drawing"></canvas></div>
 <p id="feedback" role="status"></p><div id="library" class="tools"></div>
 <div class="tools"><button type="button" id="editSelected">Edit objek</button><button type="button" id="turn">Putar 90°</button><button type="button" id="remove">Hapus objek</button><button type="button" id="snapshot">Unduh PNG</button></div>
+<div class="tools"><button type="button" id="duplicate">Duplikat</button><button type="button" id="stack">Salin ke atas</button><button type="button" id="undoObj" disabled>↶ Undo</button><button type="button" id="redoObj" disabled>↷ Redo</button></div>
 <p id="itemInfo"></p>
 <div class="grid"><label>Cat dinding<input type="color" id="paint" value="#dce3d4"></label><label>Warna furnitur<input type="color" id="fabric" value="#567468"></label><label>Finishing<select id="finish"><option>Matte</option><option>Satin</option><option>Glossy</option></select></label><label>Lantai<select id="floor"><option>Oak terang</option><option>Walnut</option><option>Beton</option><option>Keramik</option></select></label></div>
-<p id="takeoff"></p><details><summary>Ukuran dan catatan objek</summary><ul id="sizes"></ul></details>
+<p id="takeoff"></p><details><summary>Pilih lapisan &amp; edit objek</summary><ul id="sizes"></ul></details>
 <p class="hint">Skala mengikuti ukuran input, bukan estimasi kamera. AR membutuhkan WebXR dan deteksi bidang lantai. VR membutuhkan headset kompatibel. Periksa ukuran sebelum produksi.</p>
 <label id="syncLabel" hidden><input type="checkbox" id="autoSync"> Sinkronkan otomatis ke dashboard (tanpa foto dan video)</label><p id="syncState" role="status"></p>
 </section>
