@@ -6,7 +6,7 @@ export const ALLOWED_SURVEY_STATUSES = new Set([
 ]);
 
 export function parseJsonBody(raw, maxBytes = MAX_JSON_BYTES) {
-  if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > maxBytes) {
+  if (typeof raw !== "string" || new TextEncoder().encode(raw).length > maxBytes) {
     return { ok: false, error: "payload_too_large" };
   }
   try {
