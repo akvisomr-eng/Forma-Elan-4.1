@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p _site/src
+npm ci --prefix studio --no-audit --no-fund
+studio/node_modules/.bin/esbuild studio/design.mjs --bundle --minify --format=esm --outfile=_site/src/design.js
+cp studio/survey.js _site/src/
 cp index.html _site/studio.html
 cp management-prototype.html construction-estimator.html field-survey.html _site/
 cp src/construction-estimator.mjs _site/src/

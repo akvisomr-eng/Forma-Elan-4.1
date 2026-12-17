@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/deploy-erp-edge.yml']
+    paths: ['.github/workflows/deploy-erp-edge.yml','backend/src/cost-api.mjs','src/costs.mjs','supabase/functions/**']
 permissions:
   contents: read
 concurrency: forma-erp-edge

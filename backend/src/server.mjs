@@ -31,10 +31,26 @@ createServer(async (req, res) => {
     if (production) {
       res.setHeader(
         "Content-Security-Policy",
-        `default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ${SUPABASE_URL}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+        `default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ${SUPABASE_URL}; frame-ancestors ${req.url === "/field-survey.html" ? "'self'" : "'none'"}; img-src 'self' blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'`,
       );
       if (req.headers.origin && req.headers.origin !== APP_ORIGIN)
         return res.writeHead(403).end();
+    }
+    if (
+      req.method === "GET" &&
+      ["/field-survey.html", "/src/design.js", "/src/survey.js"].includes(
+        req.url,
+      )
+    ) {
+      res.setHeader(
+        "Content-Type",
+        req.url.endsWith(".js")
+          ? "text/javascript"
+          : "text/html; charset=utf-8",
+      );
+      return res.end(
+        await readFile(new URL("../../_site" + req.url, import.meta.url)),
+      );
     }
     if (req.url === "/ready" && req.method === "GET") {
       try {

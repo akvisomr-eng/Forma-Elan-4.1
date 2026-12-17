@@ -86,11 +86,42 @@ try {
         assert.equal(await p.locator("h1").innerText(), label);
       }
     }
-    assert.equal(count, 29);
+    assert.equal(count, 30);
     console.log(size, count);
   }
   assert.deepEqual(errors, []);
   if (p.url().includes("/Forma-Elan-4.1/")) {
+    await click("Direksi");
+    await click("Survei desain");
+    const studio = p.frameLocator("#studioFrame");
+    for (const [key, value] of Object.entries({
+      roomName: "Salon",
+      surveyor: "Tim",
+      length: "4",
+      width: "3",
+      height: "2.8",
+      needs: "Sofa",
+    }))
+      await studio.locator("#" + key).fill(value);
+    await studio.locator("#generate").click();
+    assert.match(await studio.locator("#takeoff").textContent(), /12.00/);
+    await studio.locator("#model").click();
+    if ((await studio.locator("#viewport canvas").count()) === 2)
+      assert.equal(await studio.locator("#drawing").isHidden(), true);
+    await studio.locator("#plan").click();
+    await studio.locator("#consent").check();
+    await studio.locator("#autoSync").check();
+    await p
+      .locator("section td")
+      .filter({ hasText: "Salon" })
+      .first()
+      .waitFor();
+    await p
+      .locator("section button")
+      .filter({ hasText: "Buka" })
+      .first()
+      .click();
+    await studio.getByText("Revisi dimuat.", { exact: false }).waitFor();
     const demo = await p.evaluate(() => localStorage.getItem("fe41-demo"));
     let created = false;
     const saved = [];

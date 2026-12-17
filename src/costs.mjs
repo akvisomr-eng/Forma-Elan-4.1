@@ -169,6 +169,44 @@ export function ledger(events, { validateAppend = false } = {}) {
       line.void = doc;
       continue;
     }
+    if (type === "surveyDesign") {
+      const { design, room, brief, surveyor } = e.payload;
+      text(room.roomName);
+      text(surveyor);
+      check(
+        brief &&
+          typeof brief === "object" &&
+          Array.isArray(design.items) &&
+          design.items.length <= 30,
+        "Format desain tidak valid",
+      );
+      const { w, d, h } = design.room;
+      check(
+        [w, d, h].every((v) => Number.isFinite(v) && v >= 0.5 && v <= 100) &&
+          room.width === w &&
+          room.length === d &&
+          room.height === h,
+        "Dimensi ruang tidak valid",
+      );
+      for (const color of [design.paint, design.fabric])
+        check(/^#[a-f0-9]{6}$/i.test(color));
+      for (const i of design.items) {
+        text(i.name);
+        text(i.key);
+        check(
+          [i.x, i.z, i.w, i.d, i.h, i.scale].every(
+            (v) => Number.isFinite(v) && v > 0,
+          ) &&
+            i.x >= i.w / 2 - 1e-6 &&
+            i.z >= i.d / 2 - 1e-6 &&
+            i.x + i.w / 2 <= w + 1e-6 &&
+            i.z + i.d / 2 <= d + 1e-6 &&
+            i.h <= h + 1e-6,
+          "Objek di luar ruang",
+        );
+      }
+      continue;
+    }
     if (type === "customer") {
       text(e.party);
       text(e.contact);
