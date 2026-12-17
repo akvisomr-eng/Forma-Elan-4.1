@@ -28,6 +28,7 @@ export function fit(key, room, zone = [0, 0, room.w, room.d], rotated = false) {
   };
 }
 export function place(item, room, x, z, others) {
+  if (item.w > room.w + 1e-7 || item.d > room.d + 1e-7) return false;
   const clamp = (v, size, limit) =>
     Math.max(size / 2, Math.min(v, limit - size / 2));
   x = clamp(x, item.w, room.w);
