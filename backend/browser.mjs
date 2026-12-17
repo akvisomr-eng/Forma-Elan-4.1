@@ -61,15 +61,13 @@ try {
   assert.match(await p.locator("section").innerText(), /0 mutasi dan 0 jurnal/);
   await p.getByText("Impor CSV mutasi bank").click();
   await p.getByLabel("Nomor impor").fill("IMP1");
-  await p
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "mutasi.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from(
-        "referensi,tanggal,arah,nominal,keterangan\nST2,2026-02-01,Masuk,150000,Setoran",
-      ),
-    });
+  await p.locator("input[type=file]").setInputFiles({
+    name: "mutasi.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      "referensi,tanggal,arah,nominal,keterangan\nST2,2026-02-01,Masuk,150000,Setoran",
+    ),
+  });
   await click("Simpan impor");
   assert.match(await p.locator("section").innerText(), /ST2/);
   assert.match(await p.locator("output").innerText(), /1 mutasi tersimpan/);
@@ -92,6 +90,58 @@ try {
     console.log(size, count);
   }
   assert.deepEqual(errors, []);
+  if (p.url().includes("/Forma-Elan-4.1/")) {
+    const demo = await p.evaluate(() => localStorage.getItem("fe41-demo"));
+    let created = false;
+    const saved = [];
+    await p.route("https://*.supabase.co/**", async (route) => {
+      const r = route.request();
+      const u = new URL(r.url());
+      if (u.pathname === "/auth/v1/token")
+        return route.fulfill({ json: { access_token: "example-session" } });
+      assert.equal(r.headers().authorization, "Bearer example-session");
+      if (u.searchParams.get("view") === "projects") {
+        if (r.method() === "POST") created = true;
+        return route.fulfill({
+          json: {
+            projects: created
+              ? [
+                  {
+                    id: "example",
+                    company: "Company",
+                    code: "FE",
+                    name: "Site",
+                  },
+                ]
+              : [],
+          },
+        });
+      }
+      if (r.method() === "POST")
+        saved.push({ payload: r.postDataJSON().event });
+      return route.fulfill({ json: { rows: saved } });
+    });
+    await p.goto(new URL("erp.html", p.url()).href);
+    await submitLogin();
+    async function submitLogin() {
+      await p.fill("[name=email]", "demo@example.invalid");
+      await p.fill("[name=password]", "test-only");
+      await click("Masuk");
+    }
+    await p.fill("[name=company]", "Company");
+    await p.fill("[name=name]", "Site");
+    await click("Buat ruang kerja");
+    await click("Buka proyek");
+    await click("Operasi");
+    await submit("Daftar regu", { doc: "TEAM", name: "Regu", price: "1000" });
+    await click("Muat ulang");
+    assert.equal(saved.length, 1);
+    assert.equal(
+      await p.evaluate(() => localStorage.getItem("fe41-demo")),
+      demo,
+    );
+    assert.deepEqual(errors, []);
+  }
 } finally {
   await browser.close();
 }

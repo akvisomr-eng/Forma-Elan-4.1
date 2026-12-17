@@ -39,6 +39,6 @@ jobs:
           url=https://rmrjeigtempmjrxlimxi.supabase.co/functions/v1/forma-erp?view=projects
           status=$(curl -sS -o /tmp/edge-response -w '%{http_code}' -H 'Origin: https://akvisomr-eng.github.io' "$url")
           code=$(jq -r '.code // "unknown"' /tmp/edge-response 2>/dev/null | tr -cd 'A-Z_0-9' | head -c 40)
-          echo "::warning::Anonymous status $status code $code"
+          if [ "$status" != 401 ]; then echo "::error::Anonymous status $status code $code"; fi
           test "$status" = 401
           grep -q 'Silakan masuk' /tmp/edge-response
