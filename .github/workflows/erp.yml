@@ -31,10 +31,14 @@ jobs:
         run: CHROME_BIN=$(which google-chrome) node backend/browser.mjs
       - name: Test public demo under GitHub Pages repository path
         run: CHROME_BIN=$(which google-chrome) bash scripts/test-pages.sh
+  edge:
+    runs-on: ubuntu-latest
+    steps:
       - name: Verify deployed Edge denies anonymous requests
         run: |
           url=https://rmrjeigtempmjrxlimxi.supabase.co/functions/v1/forma-erp?view=projects
           status=$(curl -sS -o /tmp/edge-response -w '%{http_code}' -H 'Origin: https://akvisomr-eng.github.io' "$url")
-          echo "Anonymous status: $status"
+          code=$(jq -r '.code // "unknown"' /tmp/edge-response 2>/dev/null | tr -cd 'A-Z_0-9' | head -c 40)
+          echo "::warning::Anonymous status $status code $code"
           test "$status" = 401
           grep -q 'Silakan masuk' /tmp/edge-response
