@@ -64,6 +64,11 @@ try {
   await p.click("#kit");
   await p.click('[data-key="door"]');
   await p.click('[data-view="front"]');
+  await p.click('[data-tool="gauge"]');
+  await canvas.click();
+  await p.fill("#bodyMM", "15");
+  await p.click("#applyEdit");
+  assert.equal(await p.evaluate(() => window.designData().items[0].d), 0.015);
   await p.click('[data-tool="attach"]');
   await canvas.click();
   const item = () => p.evaluate(() => window.designData().items[0]);

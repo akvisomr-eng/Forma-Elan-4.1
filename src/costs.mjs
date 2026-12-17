@@ -94,6 +94,8 @@ export function ledger(events, { validateAppend = false } = {}) {
     actual = 0,
     inventory = 0,
     payable = 0;
+  const drafts = new Map(),
+    pricedRooms = new Set();
   const surveys = new Map(),
     imported = new Set();
   function addPlan(e) {
@@ -230,6 +232,12 @@ export function ledger(events, { validateAppend = false } = {}) {
         check(/^#[a-f0-9]{6}$/i.test(color));
       for (const i of design.items) {
         text(i.name);
+        for (const key of ["bodyMM", "doorMM", "backMM"])
+          if (i[key] !== undefined)
+            check(
+              Number.isInteger(i[key]) && i[key] >= 1 && i[key] <= 100,
+              "Ketebalan bahan tidak valid",
+            );
         if (i.mounts !== undefined)
           check(
             Array.isArray(i.mounts) &&
@@ -271,12 +279,43 @@ export function ledger(events, { validateAppend = false } = {}) {
       }
       continue;
     }
+    if (type === "surveyFinal" || type === "cancelFinal") {
+      const p = surveys.get(e.source);
+      check(
+        !approved && p && !imported.has(e.source),
+        "Desain tidak tersedia, sudah masuk RAB atau RAB terkunci",
+      );
+      const key = p.room.roomName.trim().toLowerCase();
+      if (type === "cancelFinal") {
+        check(drafts.get(key)?.source === e.source, "Draf tidak aktif");
+        drafts.delete(key);
+      } else {
+        check(
+          !drafts.has(key) && !pricedRooms.has(key),
+          "Ruang ini sudah memiliki draf atau anggaran. Batalkan draf lama atau periksa RAB.",
+        );
+        const items = surveyBoq(p, "cabinet-v2");
+        for (const l of items) qty(l.volume);
+        drafts.set(key, { source: e.source, p, items });
+      }
+      continue;
+    }
     if (type === "surveyPlan") {
       const p = surveys.get(e.source);
       check(
         p && !imported.has(e.source),
         "Revisi tidak ditemukan atau sudah diimpor",
       );
+      const key = p.room.roomName.trim().toLowerCase();
+      if (drafts.has(key))
+        check(
+          drafts.get(key).source === e.source && e.recipe === "cabinet-v2",
+          "Gunakan draf final di menu Anggaran",
+        );
+      if (validateAppend && index === events.length - 1)
+        check(!pricedRooms.has(key), "Ruangan sudah masuk RAB");
+      pricedRooms.add(key);
+      drafts.delete(key);
       const items = surveyBoq(p, e.recipe);
       check(Array.isArray(e.rates) && e.rates.length === items.length);
       items.forEach((l, j) => {
@@ -577,6 +616,10 @@ export function ledger(events, { validateAppend = false } = {}) {
       continue;
     }
     if (type === "approve") {
+      check(
+        !drafts.size,
+        "Lengkapi harga atau batalkan draf desain sebelum pengesahan",
+      );
       check(!approved && lines.size, "RAB kosong atau sudah disahkan");
       approved = true;
       continue;
@@ -909,6 +952,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     bills: [...bills.values()],
     balances,
     totals,
+    drafts: [...drafts.values()],
     approved,
     budget,
     actual,
@@ -1065,9 +1109,46 @@ export function parseBankCsv(source) {
   });
 }
 
+// Thickness follows the local panel axis even after a 90-degree rotation.
+export function panelStock(i) {
+  const [w, d] = i.rotated ? [i.d, i.w] : [i.w, i.d];
+  const dims = ["leftPanel", "rightPanel", "divider", "traySide"].includes(
+    i.key,
+  )
+    ? [i.h, d, w]
+    : [
+          "bottom",
+          "top",
+          "shelf",
+          "brace",
+          "worktop",
+          "desktop",
+          "tray",
+        ].includes(i.key)
+      ? [w, d, i.h]
+      : [
+            "back",
+            "plinthPanel",
+            "rail",
+            "wallPanel",
+            "door",
+            "halfDoor",
+            "slide",
+            "glass",
+            "face",
+            "trayBack",
+          ].includes(i.key)
+        ? [w, i.h, d]
+        : null;
+  if (!dims) return null;
+  return { width: dims[0], height: dims[1], mm: Math.round(dims[2] * 1000) };
+}
 // Preserve the original unit-based calculation when replaying older documents.
 export function surveyBoq({ design, room }, recipe = "unit") {
-  check(["unit", "cabinet-v1"].includes(recipe), "Resep BOM tidak dikenal");
+  check(
+    ["unit", "cabinet-v1", "cabinet-v2"].includes(recipe),
+    "Resep BOM tidak dikenal",
+  );
   const { w, d, h } = design.room;
   const lines = [];
   function item(work, name, volume, unit) {
@@ -1101,16 +1182,22 @@ export function surveyBoq({ design, room }, recipe = "unit") {
         "buah",
       );
     const spec = `${i.color || design.fabric} ${i.finish || design.finish || ""}${i.material ? " · " + i.material : ""}`;
-    if (recipe === "cabinet-v1" && ["wardrobe", "counter"].includes(i.key)) {
+    const panel = panelStock(i);
+    if (recipe === "cabinet-v2" && panel) {
+      material(`Panel ${panel.mm} mm · ${spec}`, panel.width * panel.height);
+      continue;
+    }
+    if (recipe !== "unit" && ["wardrobe", "counter"].includes(i.key)) {
       const [width, depth] = i.rotated ? [i.d, i.w] : [i.w, i.d];
       const height = i.h;
       const doors = Math.ceil(width / 0.6);
       material(
-        "Panel bodi 18 mm" + (i.material ? " · " + i.material : ""),
+        `Panel bodi ${i.bodyMM ?? 18} mm` +
+          (i.material ? " · " + i.material : ""),
         2 * depth * (height + width),
       );
-      material("Panel belakang 6 mm", width * height);
-      material(`Panel pintu 18 mm · ${spec}`, width * height);
+      material(`Panel belakang ${i.backMM ?? 6} mm`, width * height);
+      material(`Panel pintu ${i.doorMM ?? 18} mm · ${spec}`, width * height);
       material("Edging pintu", 2 * (width + doors * height), "m");
       material("Engsel", doors * (height > 1.5 ? 4 : 2), "buah");
       material("Handle", doors, "buah");
@@ -1133,7 +1220,8 @@ export function surveyBoq({ design, room }, recipe = "unit") {
 export function cabinetPanels({ items }) {
   const rows = [];
   items.forEach((i, index) => {
-    if (!["counter", "wardrobe"].includes(i.key)) return;
+    const stock = panelStock(i);
+    if (!stock && !["counter", "wardrobe"].includes(i.key)) return;
     const [w, d] = i.rotated ? [i.d, i.w] : [i.w, i.d];
     const h = i.h,
       doors = Math.ceil(w / 0.6);
@@ -1148,7 +1236,7 @@ export function cabinetPanels({ items }) {
             : "Muat sendiri";
       rows.push([
         index + 1,
-        i.key === "counter" ? "Kitchen set" : "Lemari",
+        stock ? "Knock-down" : i.key === "counter" ? "Kitchen set" : "Lemari",
         part,
         thickness,
         count,
@@ -1165,10 +1253,14 @@ export function cabinetPanels({ items }) {
           : []),
       ]);
     }
-    panel("Sisi", 18, 2, d, h);
-    panel("Atas dan bawah", 18, 2, w, d);
-    panel("Belakang", 6, 1, w, h);
-    panel("Pintu", 18, doors, w / doors, h);
+    if (stock) {
+      panel("Panel", stock.mm, 1, stock.width, stock.height);
+      return;
+    }
+    panel("Sisi", i.bodyMM ?? 18, 2, d, h);
+    panel("Atas dan bawah", i.bodyMM ?? 18, 2, w, d);
+    panel("Belakang", i.backMM ?? 6, 1, w, h);
+    panel("Pintu", i.doorMM ?? 18, doors, w / doors, h);
   });
   return rows;
 }

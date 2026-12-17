@@ -30,6 +30,7 @@ export function installTools({
   const mm = (v) => Math.round(v * 1000);
   const status = (t) => ($("toolStatus").textContent = t);
   const hints = {
+    gauge: "Klik panel, lemari atau kitchen set untuk mengatur ketebalan.",
     attach: "Klik sisi muka panel untuk memasang aksesori terpilih.",
     detach: "Klik aksesori yang terpasang untuk melepasnya.",
     scale: "Seret ke kanan untuk memperbesar, kiri untuk memperkecil.",
@@ -167,6 +168,15 @@ export function installTools({
         return;
       }
       cast(e);
+      if (mode === "gauge") {
+        consume(e);
+        const i = pick()?.userData.item;
+        if (i) {
+          events.finish(i, true);
+          if (!$("gaugeBox").hidden) $("bodyMM").focus();
+        }
+        return;
+      }
       if (mode === "measure") {
         consume(e);
         const p = ray.intersectObjects(root.children, true)[0]?.point;

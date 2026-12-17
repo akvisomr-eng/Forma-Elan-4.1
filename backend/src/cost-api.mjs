@@ -52,6 +52,8 @@ export async function costs(sql, request, user, json) {
         ["close", "manager"],
         ["plan", "estimator"],
         ["surveyPlan", "estimator"],
+        ["surveyFinal", "estimator"],
+        ["cancelFinal", "estimator"],
         ["approve", "manager"],
         ["extension", "manager"],
         ["supplier", "procurement"],
