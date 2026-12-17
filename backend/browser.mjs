@@ -103,6 +103,19 @@ try {
       needs: "Lemari",
     }))
       await studio.locator("#" + key).fill(value);
+    await studio.locator("#blank").click();
+    await studio.locator("#kit").click();
+    await studio.locator("#findModel").fill("panel dasar");
+    await studio.locator('[data-key="bottom"]').click();
+    assert.match(
+      await studio.locator("#itemInfo").innerText(),
+      /564 × 580 × 18/,
+    );
+    await studio.locator("#startLift").fill("720");
+    await studio.locator("#findModel").fill("panel atas");
+    await studio.locator('[data-key="top"]').click();
+    assert.equal(await studio.locator("#sizes li").count(), 2);
+    await studio.locator("#ready").click();
     await studio.locator("#generate").click();
     assert.match(await studio.locator("#takeoff").textContent(), /12.00/);
     const pos = await studio.locator("#drawing").evaluate((el) => {

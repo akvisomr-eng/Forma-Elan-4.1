@@ -210,3 +210,27 @@ test("snap against room or furniture only within threshold and shared elevation"
   snapMove(i, room, 0.96, 2, [{ ...other, lift: 1 }]);
   assert.equal(i.x, 0.96);
 });
+import { library } from "../studio/library.mjs";
+test("grouped library includes full-scale modular parts and only ready models in generated layouts", () => {
+  const entries = Object.values(library);
+  assert.ok(entries.filter((m) => m.kit).length >= 30);
+  assert.ok(entries.filter((m) => !m.kit).length >= 80);
+  for (const [key, m] of Object.entries(library)) {
+    assert.ok(m.category && m.name);
+    assert.equal(m.size.length, 3);
+    assert.ok(m.size.every((n) => Number.isInteger(n) && n > 0));
+    assert.ok(fit(key, room).scale > 0);
+  }
+  assert.ok(
+    generate(room, "Dapur", "Panel dasar dan kaki kabinet").every(
+      (i) => !library[i.key].kit,
+    ),
+  );
+});
+import { sampleCabinet } from "../studio/layout.mjs";
+test("cabinet preset is assembled from ten editable non-overlapping parts", () => {
+  const parts = sampleCabinet(room, []);
+  assert.equal(parts.length, 10);
+  assert.equal(sampleCabinet(room, parts), null);
+  assert.equal(sampleCabinet({ ...room, w: 0.5 }, []), null);
+});

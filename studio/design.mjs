@@ -1,5 +1,7 @@
+import { library } from "./library.mjs";
 import {
   snapMove,
+  sampleCabinet,
   floorEstimate,
   catalog,
   fit,
@@ -226,7 +228,12 @@ function show(modeId) {
   draw();
   return true;
 }
-$("generate").onclick = () => {
+$("blank").onclick = () => {
+  if (!items.length || confirm("Kosongkan desain dan riwayat Undo?"))
+    startRoom(true);
+};
+$("generate").onclick = () => startRoom(false);
+function startRoom(empty) {
   const next = dimensions();
   if (
     Object.values(next).some((n) => !Number.isFinite(n) || n < 0.5 || n > 100)
@@ -236,14 +243,14 @@ $("generate").onclick = () => {
   }
   room = next;
   clearFrames();
-  items = generate(room, $("roomType").value, $("needs").value);
+  items = empty ? [] : generate(room, $("roomType").value, $("needs").value);
   selected = items[0];
   show("plan");
   refresh();
   notify(
     "Ketuk blok untuk mengedit ukuran dan bahan. Seret untuk memindahkan.",
   );
-};
+}
 $("plan").onclick = () => show("plan");
 $("model").onclick = () => show("model");
 for (const id of ["width", "length", "height"])
@@ -268,6 +275,19 @@ function insert(key, at, copy) {
   if (items.length >= 30) return notify("Maksimal 30 objek.");
   show("plan");
   const i = copy ? { ...copy } : fit(key, room);
+  if (!copy && library[key].kit) {
+    const el = $("startLift");
+    if (
+      !el.value ||
+      !el.checkValidity() ||
+      i.scale < 1 ||
+      el.valueAsNumber / 1000 + i.h > room.h + 1e-7
+    )
+      return notify(
+        "Periksa ukuran bagian dan elevasi. Komponen tidak diperkecil otomatis.",
+      );
+    i.lift = el.valueAsNumber / 1000;
+  }
   let ok = place(i, room, ...(at || [room.w / 2, room.d / 2]), items);
   if (!at)
     for (let n = 0; n <= 400 && !ok; n++)
@@ -284,15 +304,129 @@ function insert(key, at, copy) {
   selected = i;
   refresh();
 }
-for (const [key, [name]] of Object.entries(catalog)) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.draggable = true;
-  b.textContent = "+ " + name;
-  b.onclick = () => insert(key);
-  b.ondragstart = (e) => e.dataTransfer.setData("text/plain", key);
-  $("library").append(b);
+let kitMode = false;
+const cards = $("library"),
+  category = $("category");
+function renderCards() {
+  cards.replaceChildren();
+  const q = $("findModel").value.trim().toLowerCase();
+  for (const [key, m] of Object.entries(library)) {
+    if (
+      m.kit !== kitMode ||
+      (category.value && category.value !== m.category) ||
+      !`${m.name} ${m.category}`.toLowerCase().includes(q)
+    )
+      continue;
+    const card = document.createElement("div");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.draggable = true;
+    b.dataset.key = key;
+    b.textContent = "+ " + m.name;
+    const size = document.createElement("small");
+    size.textContent = m.size.join(" × ");
+    b.append(size);
+    b.onclick = () => insert(key);
+    b.ondragstart = (e) => e.dataTransfer.setData("text/plain", key);
+    card.append(b);
+    for (const [title, url] of [
+      ["Tokopedia", "https://www.tokopedia.com/search?st=product&q="],
+      ["Shopee", "https://shopee.co.id/search?keyword="],
+    ]) {
+      const link = document.createElement("a");
+      link.href = url + encodeURIComponent(m.name);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = title + " ↗";
+      card.append(link);
+    }
+    cards.append(card);
+  }
+  $("countModels").textContent =
+    `· ${cards.childElementCount} ${kitMode ? "bagian" : "model"}`;
+  if (!cards.childElementCount)
+    cards.textContent = "Tidak ada hasil. Coba jenis atau kata lain.";
+  cards.scrollTop = 0;
 }
+function chooseKit(on) {
+  kitMode = on;
+  $("assembly").hidden = !on;
+  $("findModel").value = "";
+  $("kit").setAttribute("aria-pressed", String(on));
+  $("ready").setAttribute("aria-pressed", String(!on));
+  category.replaceChildren(new Option("Semua jenis", ""));
+  for (const c of new Set(
+    Object.values(library)
+      .filter((m) => m.kit === on)
+      .map((m) => m.category),
+  ))
+    category.add(new Option(c, c));
+  renderCards();
+}
+$("ready").onclick = () => chooseKit(false);
+$("kit").onclick = () => chooseKit(true);
+category.onchange = renderCards;
+$("findModel").oninput = renderCards;
+chooseKit(false);
+const saved = $("savedKits"),
+  storeKey = "fe41-assemblies";
+function templates() {
+  return JSON.parse(localStorage.getItem(storeKey) || "[]");
+}
+function listKits() {
+  saved.replaceChildren();
+  templates().forEach(({ name }, n) => saved.add(new Option(name, n)));
+  $("deleteKit").disabled = $("loadKit").disabled = !saved.length;
+}
+function localAction(fn) {
+  try {
+    fn();
+  } catch {
+    notify("Penyimpanan lokal tidak tersedia atau penuh.");
+  }
+}
+localAction(listKits);
+$("storeKit").onclick = () =>
+  localAction(() => {
+    if (!valid() || !items.length) return notify("Isi ruang terlebih dahulu.");
+    const name = prompt(
+      "Nama template rakitan (seluruh objek ruangan)",
+    )?.trim();
+    if (!name) return;
+    const entries = templates();
+    entries.unshift({ name, items });
+    localStorage.setItem(storeKey, JSON.stringify(entries));
+    listKits();
+    notify("Rakitan tersimpan di browser ini.");
+  });
+$("deleteKit").onclick = () =>
+  localAction(() => {
+    if (!confirm("Hapus template terpilih dari browser?")) return;
+    const entries = templates();
+    entries.splice(saved.selectedIndex, 1);
+    localStorage.setItem(storeKey, JSON.stringify(entries));
+    listKits();
+  });
+$("loadKit").onclick = () =>
+  localAction(() => {
+    if (!valid()) return notify("Mulai dari nol atau buat denah dahulu.");
+    const next = templates()[saved.selectedIndex].items;
+    if (
+      next.some(
+        (i) =>
+          !Object.hasOwn(catalog, i.key) ||
+          i.x + i.w / 2 > room.w + 1e-6 ||
+          i.z + i.d / 2 > room.d + 1e-6 ||
+          i.h + (i.lift || 0) > room.h + 1e-6,
+      )
+    )
+      return notify("Rakitan tidak muat pada posisi aslinya.");
+    if (items.length && !confirm("Ganti isi denah dengan rakitan ini?")) return;
+    items = next;
+    selected = items[0];
+    show("plan");
+    refresh();
+  });
 canvas.ondragover = (e) => e.preventDefault();
 canvas.ondrop = (e) => {
   e.preventDefault();
@@ -606,4 +740,20 @@ $("measure").onclick = async () => {
   } catch (err) {
     info.textContent = err.message;
   }
+};
+$("exampleKit").onclick = () => {
+  if (!valid())
+    return notify("Isi ukuran ruang dan pilih Mulai dari nol dahulu.");
+  if (items.length > 20)
+    return notify("Perlu ruang untuk 10 bagian (maksimal 30 objek).");
+  const parts = sampleCabinet(room, items);
+  if (!parts)
+    return notify(
+      "Kabinet tidak muat di tengah ruang. Kosongkan area tengah dahulu.",
+    );
+  items.push(...parts);
+  selected = parts[0];
+  show("plan");
+  refresh();
+  notify("Kabinet ditambahkan. Pilih lapisan untuk mengubah tiap bagian.");
 };
