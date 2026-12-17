@@ -133,3 +133,30 @@ test("cabinet recipe replaces finished units, aggregates panels and replays from
   assert.equal(state.lines.length, 9);
   assert.equal(state.budget, 93620);
 });
+import { cabinetPanels } from "../src/costs.mjs";
+test("gross panel schedule flags oversize boards and preserves rotated dimensions", () => {
+  const parts = cabinetPanels({
+    items: [fit("seat", room), fit("counter", room)],
+  });
+  assert.equal(parts.length, 4);
+  assert.deepEqual(parts[3], [
+    2,
+    "Kitchen set",
+    "Pintu",
+    18,
+    5,
+    600,
+    900,
+    "Muat sendiri",
+  ]);
+  assert.deepEqual(
+    parts.filter((r) => r[7] === "Melebihi lembar").map((r) => r[2]),
+    ["Atas dan bawah", "Belakang"],
+  );
+  assert.deepEqual(
+    cabinetPanels({
+      items: [fit("seat", room), fit("counter", room, undefined, true)],
+    }),
+    parts,
+  );
+});

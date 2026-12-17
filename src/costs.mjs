@@ -1090,3 +1090,39 @@ export function surveyBoq({ design, room }, recipe = "unit") {
   for (const [name, n] of counts) item("Furnitur", name, n, "unit");
   return lines;
 }
+
+// Gross faces only: preserve cabinet-v1 dimensions, not machining allowances.
+export function cabinetPanels({ items }) {
+  const rows = [];
+  items.forEach((i, index) => {
+    if (!["counter", "wardrobe"].includes(i.key)) return;
+    const [w, d] = i.rotated ? [i.d, i.w] : [i.w, i.d];
+    const h = i.h,
+      doors = Math.ceil(w / 0.6);
+    function panel(part, thickness, count, width, height) {
+      const a = Math.round(width * 1000),
+        b = Math.round(height * 1000);
+      const status =
+        !a || !b
+          ? "Cek dimensi"
+          : Math.max(a, b) > 2440 || Math.min(a, b) > 1220
+            ? "Melebihi lembar"
+            : "Muat sendiri";
+      rows.push([
+        index + 1,
+        i.key === "counter" ? "Kitchen set" : "Lemari",
+        part,
+        thickness,
+        count,
+        a,
+        b,
+        status,
+      ]);
+    }
+    panel("Sisi", 18, 2, d, h);
+    panel("Atas dan bawah", 18, 2, w, d);
+    panel("Belakang", 6, 1, w, h);
+    panel("Pintu", 18, doors, w / doors, h);
+  });
+  return rows;
+}
