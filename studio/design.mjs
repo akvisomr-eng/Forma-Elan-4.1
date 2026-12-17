@@ -249,7 +249,36 @@ function refresh() {
     `Lantai ${(room.w * room.d).toFixed(2)} m² · Dinding bruto ${(2 * (room.w + room.d) * room.h).toFixed(2)} m² sebelum dikurangi bukaan.`;
   schedule();
 }
+const modelEvents = {
+  lift(i, lift) {
+    const candidate = { ...i, lift };
+    if (
+      !place(
+        candidate,
+        room,
+        i.x,
+        i.z,
+        items.filter((o) => o !== i),
+      )
+    )
+      return false;
+    i.lift = lift;
+    selected = i;
+    return true;
+  },
+  move(i, x, z) {
+    selected = i;
+    return ($("snapMove").checked ? snapMove : place)(i, room, x, z, items);
+  },
+  finish(i, edit) {
+    selected = i;
+    refresh();
+    if (edit) editObject();
+  },
+};
 function show(modeId) {
+  $("inspect3").hidden = true;
+  $("toolbox").hidden = true;
   if (fallback) fallback.hidden = true;
   if (modeId === "model") {
     if (!valid()) {
@@ -257,10 +286,12 @@ function show(modeId) {
       return false;
     }
     try {
-      view ??= createView(host);
+      view ??= createView(host, modelEvents);
+      $("toolbox").hidden = false;
       view.canvas.hidden = false;
       view.build(data());
     } catch {
+      $("toolbox").hidden = true;
       if (view) view.canvas.hidden = true;
       view = null;
       if (!fallback) {
@@ -289,7 +320,7 @@ function show(modeId) {
   notify(
     mode === "plan"
       ? "Ketuk blok untuk mengedit ukuran dan bahan. Seret untuk memindahkan."
-      : "Geser untuk memutar, cubit untuk memperbesar.",
+      : "Pilih alat di toolbox. Ketuk objek dalam mode Pindah untuk membuka editor.",
   );
   draw();
   return true;
@@ -811,7 +842,7 @@ $("measure").onclick = async () => {
   show("plan");
   const info = $("measureInfo");
   try {
-    view ??= createView(host);
+    view ??= createView(host, modelEvents);
     view.canvas.hidden = true;
     await view.immersive("ar", null, notify, (points) => {
       try {
