@@ -1,4 +1,5 @@
 import {
+  cabinetPanels,
   surveyBoq,
   planAmount,
   parseBankCsv,
@@ -680,6 +681,52 @@ function render() {
             return;
           preview(source, p, index, recipe === "unit" ? "cabinet-v1" : "unit");
         };
+        if (recipe === "cabinet-v1") {
+          const details = add(panel, "details");
+          panel.insertBefore(details, f);
+          const parts = cabinetPanels(p.design);
+          const warnings = parts.filter((r) => r[7] !== "Muat sendiri").length;
+          add(
+            details,
+            "summary",
+            `Daftar panel bruto · ${warnings} baris perlu ditinjau`,
+          );
+          add(
+            details,
+            "p",
+            "Ukuran dalam mm, dibulatkan. Cek tiap panel terhadap lembar 1220 × 2440 dengan rotasi. Tidak menghitung arah serat, celah, tebal sambungan, mata gergaji atau top table. Bukan instruksi potong final.",
+          );
+          const headings = [
+            "Objek",
+            "Jenis",
+            "Panel",
+            "Tebal mm",
+            "Jumlah",
+            "A mm",
+            "B mm",
+            "Cek lembar",
+          ];
+          const wrap = add(details, "div");
+          wrap.style.overflowX = "auto";
+          const grid = add(wrap, "table");
+          for (const values of [headings, ...parts]) {
+            const tr = add(grid, "tr");
+            for (const value of values)
+              add(tr, values === headings ? "th" : "td", value);
+          }
+          add(details, "button", "Unduh CSV panel").onclick = () => {
+            const csv = [headings, ...parts]
+              .map((r) => r.join(";"))
+              .join("\r\n");
+            const a = document.createElement("a");
+            a.download = `panel-bruto-revisi-${index + 1}.csv`;
+            a.href = URL.createObjectURL(
+              new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
+            );
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+          };
+        }
         if (recipe === "cabinet-v1")
           add(
             f,
