@@ -555,3 +555,34 @@ test("undo releases both sides, void retains history and excludes rematching", (
   assert.equal(s.bankEntries[0].match, undefined);
   assert.throws(() => ledger([...history, { ...match, doc: "M2" }]));
 });
+import { bankHeader, parseBankCsv } from "../src/costs.mjs";
+const csv =
+  bankHeader +
+  '\r\nB1,2026-02-28,Keluar,40000,"Vendor, ""A"""\r\nB2,2026-03-01,Masuk,50000,DP\r\n';
+const batch = { type: "bankImport", doc: "IMPORT1", items: parseBankCsv(csv) };
+test("bank CSV supports BOM, escaped quotes and semicolon delimiter", () => {
+  assert.equal(parseBankCsv("\uFEFF" + csv)[0].reason, 'Vendor, "A"');
+  assert.equal(parseBankCsv(csv.replaceAll(",", ";"))[1].amount, 50000);
+});
+test("reject invalid bank files with row number", () => {
+  for (const value of [
+    "B1",
+    "B2,2026-03-01,Masuk,5.00,DP",
+    'B2,2026-03-01,Masuk,5,"DP',
+    "B1,2026-03-01,Masuk,5,DP",
+  ])
+    assert.throws(() => parseBankCsv(csv.split("B2")[0] + value), /Baris 3/);
+});
+test("import references are unique across documents, matchable, and never create new journal entries", () => {
+  const s = ledger([...base, buy, pay, batch, match]);
+  assert.equal(s.statements.length, 2);
+  assert.equal(s.statements[0].match, "M1");
+  assert.equal(s.journal.length, 2);
+  assert.throws(() => ledger([...bankHistory, batch]));
+  assert.throws(() => ledger([batch, { ...bankLine, doc: "B2" }]));
+  assert.throws(() =>
+    ledger([
+      { ...batch, items: [bankLine, { ...bankLine, doc: "B2", amount: -1 }] },
+    ]),
+  );
+});

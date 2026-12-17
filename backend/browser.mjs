@@ -59,6 +59,20 @@ try {
   });
   await submit("Cocokkan satu ke satu", { doc: "MATCH" });
   assert.match(await p.locator("section").innerText(), /0 mutasi dan 0 jurnal/);
+  await p.getByText("Impor CSV mutasi bank").click();
+  await p.getByLabel("Nomor impor").fill("IMP1");
+  await p
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "mutasi.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        "referensi,tanggal,arah,nominal,keterangan\nST2,2026-02-01,Masuk,150000,Setoran",
+      ),
+    });
+  await click("Simpan impor");
+  assert.match(await p.locator("section").innerText(), /ST2/);
+  assert.match(await p.locator("output").innerText(), /1 mutasi tersimpan/);
   for (const size of [1280, 390]) {
     await p.setViewportSize({ width: size, height: 850 });
     let count = 0;

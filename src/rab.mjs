@@ -1,4 +1,10 @@
-import { ledger, indicators, accountEntries } from "./costs.mjs";
+import {
+  parseBankCsv,
+  bankHeader,
+  ledger,
+  indicators,
+  accountEntries,
+} from "./costs.mjs";
 const $ = (s) => document.querySelector(s),
   rp = (n) => "Rp " + n.toLocaleString("id-ID");
 const live = document.documentElement.dataset.live === "true";
@@ -110,29 +116,112 @@ function form(type, title, fields) {
         if (field.name)
           event[field.name] =
             field.type === "number" ? field.valueAsNumber : field.value.trim();
-      if (live && !token) throw Error("Silakan masuk");
-      if (token) rows = await api(event);
-      else {
-        const next = [
-          ...rows,
-          {
-            payload: event,
-            recorded_at: new Date().toISOString(),
-            actor: "Lokal",
-          },
-        ];
-        ledger(
-          next.map((r) => r.payload),
-          { validateAppend: true },
-        );
-        localStorage.setItem("fe41-demo", JSON.stringify(next));
-        rows = next;
-      }
+      await save(event);
       render();
     } catch (err) {
       error(err);
     } finally {
       button.disabled = false;
+    }
+  };
+}
+async function save(event) {
+  if (live && !token) throw Error("Silakan masuk");
+  if (token) rows = await api(event);
+  else {
+    const next = [
+      ...rows,
+      {
+        payload: event,
+        recorded_at: new Date().toISOString(),
+        actor: "Lokal",
+      },
+    ];
+    ledger(
+      next.map((r) => r.payload),
+      { validateAppend: true },
+    );
+    localStorage.setItem("fe41-demo", JSON.stringify(next));
+    rows = next;
+  }
+}
+function bankImport() {
+  const box = add($("#actions"), "details");
+  add(box, "summary", "Impor CSV mutasi bank");
+  add(
+    box,
+    "p",
+    "UTF-8 · maksimal 100 mutasi · nominal rupiah bulat tanpa pemisah. Gunakan referensi unik per proyek.",
+  );
+  const template = add(box, "a", "Unduh contoh CSV");
+  template.download = "contoh-mutasi.csv";
+  template.href =
+    "data:text/csv;charset=utf-8," +
+    encodeURIComponent(
+      bankHeader + "\nBANK-001,2026-01-31,Keluar,200000,Upah\n",
+    );
+  const f = add(box, "form"),
+    batch = add(add(f, "label", "Nomor impor"), "input"),
+    file = add(add(f, "label", "File CSV"), "input"),
+    submit = add(f, "button", "Simpan impor");
+  batch.required = file.required = true;
+  file.type = "file";
+  file.accept = ".csv";
+  submit.disabled = true;
+  const preview = add(box, "div");
+  let items = [];
+  file.onchange = async () => {
+    const source = file.files[0];
+    items = [];
+    submit.disabled = true;
+    preview.replaceChildren();
+    $("output").textContent = "";
+    if (!source) return;
+    try {
+      if (source.size > 64000) throw Error("Berkas melebihi 64 KB");
+      const csv = new TextDecoder("utf-8", { fatal: true }).decode(
+        await source.arrayBuffer(),
+      );
+      if (source !== file.files[0]) return;
+      items = parseBankCsv(csv);
+      const sum = (direction) =>
+        items
+          .filter((i) => i.direction === direction)
+          .reduce((n, x) => n + BigInt(x.amount), 0n);
+      add(
+        preview,
+        "p",
+        `${items.length} mutasi · Masuk ${rp(sum("Masuk"))} · Keluar ${rp(sum("Keluar"))}`,
+      );
+      const t = add(preview, "table");
+      for (const i of items) {
+        const tr = add(t, "tr");
+        for (const v of [i.doc, i.date, i.direction, rp(i.amount), i.reason])
+          add(tr, "td", v);
+      }
+      submit.disabled = false;
+    } catch (err) {
+      error(err);
+    }
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    try {
+      const event = { type: "bankImport", doc: batch.value.trim(), items };
+      if (
+        new TextEncoder().encode(
+          JSON.stringify({ event, version: rows.length }),
+        ).length > 65536
+      )
+        throw Error("Pisahkan menjadi beberapa impor lebih kecil");
+      await save(event);
+      render();
+      $("output").textContent =
+        `${items.length} mutasi tersimpan · ${event.doc}`;
+    } catch (err) {
+      error(err);
+      submit.disabled = false;
     }
   };
 }
@@ -306,7 +395,7 @@ function render() {
       "Bukti|Aset|Kode|Perolehan|Nilai|Bulan|Akumulasi|Nilai buku",
       "Bukti|Kode|Potongan|Setoran",
       "Bulan|Bukti|Urutan|Pendapatan|Realisasi|Hasil|Kas neto|Catatan",
-      "Tanggal|Ref. bank|Keterangan|Arah|Nilai|Bukti jurnal|Status|Bukti kontrol",
+      "Tanggal|Ref. bank|Keterangan|Arah|Nilai|Bukti jurnal|Status|Bukti kontrol|Impor",
     ]
       .at(tab)
       .split("|"),
@@ -465,6 +554,7 @@ function render() {
         byDoc.get(s.match)?.reference ?? "—",
         s.void ? "Dibatalkan" : s.match ? "Cocok" : "Belum cocok",
         s.void ?? s.match ?? "—",
+        s.batch ?? "—",
       ]);
     for (const j of open)
       row([
@@ -477,6 +567,7 @@ function render() {
         "Belum cocok",
         "—",
       ]);
+    bankImport();
     form("bankLine", "Mutasi rekening manual", [
       ["date", "Tanggal bank"],
       ["direction", "Arah", ["Masuk", "Keluar"]],

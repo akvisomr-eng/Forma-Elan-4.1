@@ -113,26 +113,21 @@ export function ledger(events, { validateAppend = false } = {}) {
     text(doc);
     check(!docs.has(doc), "Nomor bukti sudah dipakai");
     docs.add(doc);
-    if (type === "bankLine") {
-      text(e.date);
-      text(e.reason);
+    if (type === "bankLine" || type === "bankImport") {
+      const items = type === "bankLine" ? [e] : e.items;
       check(
-        /^20\d{2}-\d{2}-\d{2}$/.test(e.date) &&
-          Number.isFinite(Date.parse(e.date)) &&
-          new Date(e.date).toISOString().slice(0, 10) === e.date,
-        "Tanggal mutasi tidak valid",
+        Array.isArray(items) && items.length > 0 && items.length <= 100,
+        "Pilih 1–100 mutasi",
       );
-      check(
-        ["Masuk", "Keluar"].includes(e.direction) && money(e.amount) > 0,
-        "Arah atau nilai mutasi tidak valid",
-      );
-      statements.set(doc, {
-        doc,
-        date: e.date,
-        direction: e.direction,
-        amount: e.amount,
-        reason: e.reason,
-      });
+      for (const item of items) {
+        const line = bankRecord(item);
+        if (type === "bankImport") {
+          check(!docs.has(line.doc), "Referensi sudah dipakai: " + line.doc);
+          docs.add(line.doc);
+          line.batch = doc;
+        }
+        statements.set(line.doc, line);
+      }
       continue;
     }
     if (type === "bankMatch") {
@@ -901,4 +896,73 @@ export function indicators(s) {
     receivable: s.receivable,
     held: s.held,
   };
+}
+
+function bankRecord({ doc, date, direction, amount, reason }) {
+  text(doc);
+  text(date);
+  text(reason);
+  check(
+    /^20\d{2}-\d{2}-\d{2}$/.test(date) &&
+      Number.isFinite(Date.parse(date)) &&
+      new Date(date).toISOString().slice(0, 10) === date,
+    "Tanggal mutasi tidak valid",
+  );
+  check(
+    ["Masuk", "Keluar"].includes(direction) && money(amount) > 0,
+    "Arah atau nilai mutasi tidak valid",
+  );
+  return { doc, date, direction, amount, reason };
+}
+export const bankHeader = "referensi,tanggal,arah,nominal,keterangan";
+// One physical line per record. Quoted separators and doubled quotes are supported.
+export function parseBankCsv(source) {
+  const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  const header = lines.shift()?.trim().toLowerCase();
+  const sep = header.includes(";") ? ";" : ",";
+  check(
+    header === bankHeader.replaceAll(",", sep),
+    "Kolom wajib: " + bankHeader,
+  );
+  check(lines.length > 0 && lines.length <= 100, "Pilih 1–100 mutasi");
+  const refs = new Set();
+  return lines.map((line, index) => {
+    try {
+      const fields = [];
+      let field = "",
+        quoted = false,
+        closed = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (quoted) {
+          if (ch !== '"') field += ch;
+          else if (line[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else {
+            quoted = false;
+            closed = true;
+          }
+        } else if (ch === sep) {
+          fields.push(field.trim());
+          field = "";
+          closed = false;
+        } else if (ch === '"' && !field && !closed) quoted = true;
+        else {
+          check(!closed && ch !== '"', "Tanda kutip tidak valid");
+          field += ch;
+        }
+      }
+      fields.push(field.trim());
+      check(!quoted && fields.length === 5, "Periksa kolom dan tanda kutip");
+      const [doc, date, direction, raw, reason] = fields;
+      check(/^\d+$/.test(raw), "Gunakan rupiah bulat tanpa pemisah");
+      check(!refs.has(doc), "Referensi ganda: " + doc);
+      refs.add(doc);
+      return bankRecord({ doc, date, direction, amount: Number(raw), reason });
+    } catch (err) {
+      throw new RangeError(`Baris ${index + 2}: ${err.message}`);
+    }
+  });
 }

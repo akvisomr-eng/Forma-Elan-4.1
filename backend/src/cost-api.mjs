@@ -38,6 +38,7 @@ export async function costs(sql, request, user, json) {
         return json({ error: "Dokumen tidak valid" }, 400);
       const role = new Map([
         ["bankLine", "finance"],
+        ["bankImport", "finance"],
         ["bankMatch", "finance"],
         ["bankUndo", "manager"],
         ["bankVoid", "manager"],
