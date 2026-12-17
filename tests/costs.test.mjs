@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ledger } from "../src/costs.mjs";
+import { ledger, accountEntries } from "../src/costs.mjs";
 const plan = {
   doc: "A",
   type: "plan",
@@ -349,4 +349,51 @@ test("partial progress and receipt tracked per invoice", () => {
   const events = [...signed, dp, part, { ...receipt, amount: 50000 }];
   assert.equal(ledger(events).receivable, 200000);
   assert.throws(() => ledger([...events, { ...part, doc: "INV2" }]), /progres/);
+});
+const earned = [...signed, dp, inv, receipt, buy, use, pay];
+const allocation = {
+  type: "cogs",
+  doc: "H1",
+  invoice: "INV",
+  id: "M",
+  amount: 40000,
+  reason: "BA1",
+};
+const reversal = {
+  type: "reverseCogs",
+  doc: "REV",
+  reference: "H1",
+  reason: "Koreksi",
+};
+test("project results reconcile cash, WIP, HPP and liabilities", () => {
+  const { report: r, journal } = ledger([...earned, allocation]);
+  assert.equal(r.gross, 960000);
+  assert.equal(r.wip, 10000);
+  assert.equal(r.inflow, 950000);
+  assert.equal(r.outflow, 40000);
+  assert.equal(r.assets, r.liabilities + r.result);
+  assert.equal(accountEntries(journal, "1110 Bank").at(-1).balance, 910000);
+});
+test("HPP cannot exceed line costs or reference unknown invoice", () => {
+  for (const patch of [{ amount: 50001 }, { invoice: "bad" }, { id: "U" }])
+    assert.throws(() => ledger([...earned, { ...allocation, ...patch }]));
+});
+test("reversal unlocks stock return without erasing original posting", () => {
+  const events = [...earned, allocation];
+  const ret = {
+    type: "return",
+    issue: "I",
+    quantity: 1,
+    doc: "RET",
+    location: "PUSAT",
+    reason: "Sisa",
+  };
+  assert.throws(() => ledger([...events, ret]));
+  assert.throws(() =>
+    ledger([...events, reversal, { ...reversal, doc: "REV2" }]),
+  );
+  const s = ledger([...events, reversal, ret]);
+  assert.equal(s.report.cost, 0);
+  assert.equal(s.report.wip, 0);
+  assert.equal(s.postings[0].reversal, "REV");
 });

@@ -1,4 +1,4 @@
-import { ledger } from "./costs.mjs";
+import { ledger, accountEntries } from "./costs.mjs";
 const $ = (s) => document.querySelector(s),
   rp = (n) => "Rp " + n.toLocaleString("id-ID");
 const live = document.documentElement.dataset.live === "true";
@@ -147,6 +147,8 @@ function render() {
     requests,
     orders,
     bills,
+    report,
+    postings,
     balances,
     totals,
     lines,
@@ -193,6 +195,11 @@ function render() {
     "Pelanggan",
     "Kontrak & DP",
     "Termin & piutang",
+    "Harga pokok",
+    "Buku besar",
+    "Laba rugi",
+    "Arus kas",
+    "Posisi keuangan",
   ].forEach((label, i) => {
     const b = add($("nav"), "button", label);
     if (i === tab) b.className = "active";
@@ -229,6 +236,11 @@ function render() {
       "Kode|Pelanggan|Kontak",
       "Kontrak|Pelanggan|Pekerjaan|Nilai|Ditagihkan|Sisa kontrak|Sisa DP|Kas diterima",
       "Invoice|Kontrak|Pelanggan|Bukti progres|Bruto|Potongan DP|Retensi tertahan|Diterima langsung|Sisa tagihan|Pelepasan",
+      "Kode|Pekerjaan|Komponen|Realisasi|HPP diakui|Biaya berjalan",
+      "Bukti|Kode|Lawan akun|Debit|Kredit|Saldo berjalan (D/K)",
+      "Keterangan|Nilai",
+      "Akun|Masuk|Keluar|Mutasi bersih",
+      "Kelompok|Akun|Nilai",
     ]
       .at(tab)
       .split("|"),
@@ -281,6 +293,7 @@ function render() {
         ["payment", "receipt", "advance"].includes(p.type) ? rp(p.amount) : "",
         p.contract ??
           p.customer ??
+          p.reference ??
           p.count ??
           p.issue ??
           p.po ??
@@ -350,6 +363,118 @@ function render() {
   const materials = new Map(lines.map((l) => [l.id, l]));
   const method = ["method", "Metode", ["Bank", "Kas"]],
     amount = ["amount", "Nilai (Rp)", 1];
+  if (tab === 16) {
+    for (const l of lines)
+      row([
+        l.id,
+        l.work,
+        l.name,
+        rp(l.actual),
+        rp(l.recognized),
+        rp(l.actual - l.recognized),
+      ]);
+    const available = lines.filter((l) => l.actual > l.recognized);
+    if (invoices.length && available.length)
+      form("cogs", "Akui harga pokok", [
+        ["id", "Kode komponen", available.map((l) => l.id)],
+        ["invoice", "Invoice termin", invoices.map((i) => i.doc)],
+        amount,
+        ["reason", "Dasar alokasi"],
+      ]);
+    else
+      add(
+        $("section"),
+        "p",
+        "Pengakuan memerlukan invoice termin dan biaya berjalan yang belum dialokasikan.",
+      );
+    for (const p of postings)
+      add(
+        $("section"),
+        "p",
+        `${p.doc} · ${p.invoice} · ${p.id} · ${rp(p.amount)} · ${p.reason}${p.reversal ? " · Dibalik: " + p.reversal : ""}`,
+      );
+    const active = postings.filter((p) => !p.reversal);
+    if (active.length)
+      form("reverseCogs", "Balik seluruh bukti HPP", [
+        ["reference", "Nomor HPP", active.map((p) => p.doc)],
+        ["reason", "Alasan koreksi"],
+      ]);
+    return;
+  }
+  if (tab === 17) {
+    if (!balances.length) {
+      add($("section"), "p", "Belum ada jurnal.");
+      return;
+    }
+    const label = document.createElement("label");
+    label.textContent = "Pilih akun";
+    table.before(label);
+    const select = add(label, "select");
+    balances.forEach((a) => add(select, "option", a.name));
+    select.onchange = () => {
+      while (table.rows.length > 1) table.deleteRow(1);
+      for (const e of accountEntries(journal, select.value))
+        row([
+          e.doc,
+          e.id,
+          e.other,
+          rp(e.debit),
+          rp(e.credit),
+          rp(Math.abs(e.balance)) + (e.balance < 0 ? " K" : " D"),
+        ]);
+    };
+    select.onchange();
+    return;
+  }
+  if (tab === 18) {
+    for (const [key, value] of [
+      ["Pendapatan termin", revenue],
+      ["Harga pokok diakui", report.cost],
+      ["Laba kotor", report.gross],
+      ["Selisih stok bersih", report.stockVariance],
+      ["Hasil proyek sebelum pajak", report.result],
+      ["Biaya berjalan belum dibebankan", report.wip],
+    ])
+      row([key, rp(value)]);
+    add(
+      $("section"),
+      "p",
+      "Kumulatif proyek, bukan laba bersih perusahaan. Hasil sementara bergantung pada alokasi harga pokok.",
+    );
+    return;
+  }
+  if (tab === 19) {
+    for (const a of report.cash)
+      row([a.name, rp(a.debit), rp(a.credit), rp(a.debit - a.credit)]);
+    row([
+      "Total",
+      rp(report.inflow),
+      rp(report.outflow),
+      rp(report.inflow - report.outflow),
+    ]);
+    add(
+      $("section"),
+      "p",
+      "Mutasi sejak awal proyek tanpa saldo awal perusahaan.",
+    );
+    return;
+  }
+  if (tab === 20) {
+    for (const a of balances) {
+      if (a.name.startsWith("1")) row(["Aset", a.name, rp(a.debit - a.credit)]);
+      if (a.name.startsWith("2"))
+        row(["Liabilitas", a.name, rp(a.credit - a.debit)]);
+    }
+    row(["Hasil berjalan", "Sebelum pajak", rp(report.result)]);
+    row(["Total aset proyek", "", rp(report.assets)]);
+    row(["Liabilitas + hasil", "", rp(report.liabilities + report.result)]);
+    add(
+      $("section"),
+      "p",
+      "Posisi kumulatif dari transaksi proyek saja. Saldo kas negatif menunjukkan arus keluar bersih, bukan saldo bank.",
+    );
+    return;
+  }
   if (tab === 13) {
     customers.forEach((c) => row([c.code, c.party, c.contact]));
     form("customer", "Pelanggan proyek", [

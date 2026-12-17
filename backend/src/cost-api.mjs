@@ -42,6 +42,8 @@ export async function costs(sql, request, user, json) {
         ["advance", "finance"],
         ["receipt", "finance"],
         ["release", "manager"],
+        ["cogs", "finance"],
+        ["reverseCogs", "manager"],
       ]);
       if (
         !role.has(event.type) ||

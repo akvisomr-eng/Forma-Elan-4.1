@@ -26,6 +26,9 @@ function round(n, d) {
 export function ledger(events, { validateAppend = false } = {}) {
   const issues = new Map(),
     counts = new Map();
+  const postings = new Map();
+  const wip = "1500 Pekerjaan berjalan",
+    hpp = "5100 Harga pokok proyek";
   const warehouses = new Map([["PUSAT", "Gudang pusat"]]),
     bins = new Map(),
     movements = [];
@@ -285,6 +288,10 @@ export function ledger(events, { validateAppend = false } = {}) {
       l.stock = money(l.stock + q);
       l.value = money(l.value + amount);
       inventory = money(inventory + amount);
+      check(
+        l.actual - amount >= l.recognized,
+        "Balik HPP terkait sebelum retur",
+      );
       l.actual -= amount;
       actual -= amount;
       l.used -= q;
@@ -329,6 +336,21 @@ export function ledger(events, { validateAppend = false } = {}) {
       });
       continue;
     }
+    if (type === "reverseCogs") {
+      const p = postings.get(e.reference);
+      text(e.reason);
+      check(p && !p.reversal, "Bukti HPP tidak tersedia");
+      p.reversal = doc;
+      lines.get(p.id).recognized -= p.amount;
+      journal.push({
+        doc,
+        id: p.id,
+        debit: wip,
+        credit: hpp,
+        amount: p.amount,
+      });
+      continue;
+    }
     text(id);
     if (type === "plan") {
       check(
@@ -355,6 +377,7 @@ export function ledger(events, { validateAppend = false } = {}) {
         extraQty: 0,
         stock: 0,
         value: 0,
+        recognized: 0,
         actual: 0,
         used: 0,
       });
@@ -362,6 +385,25 @@ export function ledger(events, { validateAppend = false } = {}) {
     }
     const l = lines.get(id);
     check(approved && l, "Sahkan RAB dan pilih komponen");
+    if (type === "cogs") {
+      const amount = money(e.amount);
+      text(e.reason);
+      check(invoices.has(e.invoice), "Invoice termin tidak ditemukan");
+      check(
+        amount > 0 && amount <= l.actual - l.recognized,
+        "Nilai HPP melebihi biaya berjalan tersedia atau nol",
+      );
+      l.recognized += amount;
+      postings.set(doc, {
+        doc,
+        id,
+        invoice: e.invoice,
+        amount,
+        reason: e.reason,
+      });
+      journal.push({ doc, id, debit: hpp, credit: wip, amount });
+      continue;
+    }
     if (type === "count") {
       check(
         l.category === "Material" && warehouses.has(e.location),
@@ -493,6 +535,8 @@ export function ledger(events, { validateAppend = false } = {}) {
   for (const key of ["debit", "credit", "balanceDebit", "balanceCredit"])
     totals[key] = balances.reduce((n, a) => money(n + a[key]), 0);
   return {
+    postings: [...postings.values()],
+    report: financialReport(balances),
     counts: [...counts.values()],
     issues: [...issues.values()],
     customers: [...customers.values()],
@@ -518,4 +562,46 @@ export function ledger(events, { validateAppend = false } = {}) {
     lines: [...lines.values()],
     journal,
   };
+}
+
+// Balances are derived exclusively from posted journal lines; never from budgets.
+function financialReport(balances) {
+  const net = (prefix) =>
+    balances
+      .filter((a) => a.name.startsWith(prefix))
+      .reduce((n, a) => n + (a.debit - a.credit), 0);
+  const cash = balances.filter((a) => a.name.startsWith("11"));
+  const cost = net("5100"),
+    gross = -net("4100") - cost,
+    stockVariance = -net("4900") - net("5900");
+  return {
+    cost,
+    gross,
+    stockVariance,
+    result: gross + stockVariance,
+    wip: net("1500"),
+    assets: net("1"),
+    liabilities: -net("2"),
+    cash,
+    inflow: cash.reduce((n, a) => n + a.debit, 0),
+    outflow: cash.reduce((n, a) => n + a.credit, 0),
+  };
+}
+export function accountEntries(journal, name) {
+  let balance = 0;
+  return journal
+    .filter((e) => e.debit === name || e.credit === name)
+    .map((e) => {
+      const debit = e.debit === name ? e.amount : 0,
+        credit = e.credit === name ? e.amount : 0;
+      balance += debit - credit;
+      return {
+        doc: e.doc,
+        id: e.id,
+        other: debit ? e.credit : e.debit,
+        debit,
+        credit,
+        balance,
+      };
+    });
 }
