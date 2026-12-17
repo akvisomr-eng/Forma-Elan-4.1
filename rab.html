@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="id">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Forma Elan · Kontrol biaya</title>
+  <style>
+    body {
+      margin: auto;
+      max-width: 1250px;
+      padding: 4vw;
+      background: #f4f5ef;
+      color: #183b35;
+      font: 15px system-ui;
+    }
+    header,
+    form,
+    #stats,
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: end;
+    }
+    header {
+      justify-content: space-between;
+      align-items: center;
+    }
+    h1 {
+      font: normal 42px Georgia;
+      margin: 20px 0;
+    }
+    article,
+    section,
+    form {
+      background: white;
+      border: 1px solid #dde2db;
+      border-radius: 12px;
+      padding: 18px;
+      margin: 10px 0;
+      overflow: auto;
+    }
+    article {
+      flex: 1;
+      min-width: 155px;
+    }
+    strong {
+      display: block;
+      font-size: 21px;
+      margin-top: 8px;
+    }
+    input,
+    select,
+    button {
+      display: block;
+      font: inherit;
+      padding: 10px;
+      border: 1px solid #ced8cf;
+      border-radius: 6px;
+      margin-top: 5px;
+      max-width: 175px;
+    }
+    button {
+      background: #174e42;
+      color: white;
+      cursor: pointer;
+    }
+    nav button {
+      background: #e1e9de;
+      color: inherit;
+    }
+    nav button.active {
+      background: #174e42;
+      color: white;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      white-space: nowrap;
+    }
+    td,
+    th {
+      text-align: left;
+      padding: 13px;
+      border-bottom: 1px solid #eee;
+    }
+    th,
+    label {
+      font-size: 13px;
+      color: #50675c;
+    }
+    output {
+      color: #ab3923;
+    }
+    summary {
+      cursor: pointer;
+    }
+    small {
+      letter-spacing: 2px;
+    }
+    nav div {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      width: 100%;
+    }
+    nav {
+      margin: 16px 0;
+      gap: 4px;
+    }
+    nav div:first-child {
+      background: #153e38;
+      padding: 10px;
+      border-radius: 12px;
+    }
+    nav div:first-child button {
+      background: transparent;
+      color: white;
+      border: none;
+      margin: 0;
+    }
+    nav div:first-child button.active {
+      background: #d9edb8;
+      color: #173f38;
+    }
+    nav button {
+      font-size: 14px;
+      max-width: none;
+    }
+    #stats,
+    .charts {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      align-items: stretch;
+    }
+    article {
+      margin: 0;
+      min-width: 0;
+    }
+    strong {
+      font-size: clamp(15px, 1.6vw, 22px);
+      overflow-wrap: anywhere;
+    }
+    .charts {
+      gap: 18px;
+      margin: 22px 0;
+    }
+    .charts > div {
+      background: #f4f7f4;
+      padding: 16px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    progress {
+      width: 100%;
+      accent-color: #167064;
+      margin: 14px 0;
+    }
+    .warning {
+      border-left: 3px solid #c57d24;
+      padding: 8px 12px;
+      background: #fffaed;
+    }
+    button:hover {
+      filter: brightness(0.92);
+    }
+    @media (max-width: 850px) {
+      #stats,
+      .charts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      article {
+        padding: 10px;
+      }
+      h1 {
+        font-size: 32px;
+      }
+    }
+    @media print {
+      form,
+      nav,
+      details,
+      button {
+        display: none;
+      }
+      section {
+        overflow: visible;
+      }
+      td,
+      th {
+        padding: 3px;
+        font-size: 10px;
+      }
+    }
+  </style>
+  <header>
+    <small>FORMA ELAN　/　KONTROL PROYEK</small><span id="mode"></span
+    ><button id="print">Cetak laporan</button>
+  </header>
+  <h1>Anggaran & realisasi</h1>
+  <details>
+    <summary>Hubungkan proyek Supabase</summary>
+    <form id="login" method="post">
+      <label>ID proyek<input name="project" required /></label
+      ><label>Email<input type="email" name="email" required /></label
+      ><label
+        >Kata sandi<input type="password" name="password" required /></label
+      ><button>Masuk</button>
+    </form>
+  </details>
+  <div id="stats"></div>
+  <nav></nav>
+  <section></section>
+  <output role="alert"></output>
+  <div id="actions"></div>
+  <script type="module" src="./src/rab.mjs"></script>
+</html>

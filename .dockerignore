@@ -1,0 +1,9 @@
+**
+!backend/
+!backend/package*.json
+!backend/src/
+!backend/src/*.mjs
+!src/
+!src/costs.mjs
+!src/rab.mjs
+!rab.html

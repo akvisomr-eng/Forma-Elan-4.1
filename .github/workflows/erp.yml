@@ -1,0 +1,33 @@
+name: ERP verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['55439:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --prefix backend --ignore-scripts
+      - run: node backend/integration.mjs
+      - run: node scripts/check-site.mjs
+      - run: docker build -t forma-erp:test .
+      - name: Test packaged server locally without production secrets
+        run: |
+          trap "docker logs erp" ERR
+          docker run -d --name erp -p 127.0.0.1:8080:8080 -e NODE_ENV=test forma-erp:test
+          curl --retry 8 --retry-all-errors --retry-delay 1 --fail http://127.0.0.1:8080/health
+          FORMA_API_URL=http://127.0.0.1:8080 node --test tests/*.test.mjs
+      - name: Browser checks at desktop and mobile widths
+        run: CHROME_BIN=$(which google-chrome) node backend/browser.mjs
+      - name: Test public demo under GitHub Pages repository path
+        run: CHROME_BIN=$(which google-chrome) bash scripts/test-pages.sh
