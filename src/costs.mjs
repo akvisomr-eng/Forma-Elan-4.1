@@ -662,11 +662,24 @@ export function ledger(events, { validateAppend = false } = {}) {
       });
       continue;
     }
-    if (type === "materialQuote") {
+    if (type === "materialQuote" || type === "packQuote") {
       const vendor = vendors.get(e.vendor);
       check(vendor, "Daftarkan pemasok dahulu");
       for (const field of [e.sku, e.name, e.unit]) text(field);
       check(money(price) > 0, "Harga harus positif");
+      let pack;
+      if (type === "packQuote") {
+        text(e.packUnit);
+        const size = microUnits(e.packSize);
+        const unitPrice = round(BigInt(price) * 1000000n, size);
+        check(unitPrice > 0, "Harga per satuan RAB kurang dari satu rupiah");
+        pack = {
+          packSize: e.packSize,
+          packUnit: e.packUnit,
+          packPrice: price,
+          price: unitPrice,
+        };
+      } else check(e.packSize === undefined, "Nama kemasan wajib diisi");
       const previous = quotes.find((q) => q.sku === e.sku);
       check(
         !previous || (previous.name === e.name && previous.unit === e.unit),
@@ -684,6 +697,7 @@ export function ledger(events, { validateAppend = false } = {}) {
         vendor: e.vendor,
         party: vendor.party,
         price,
+        ...pack,
         active: true,
       });
       continue;
@@ -1424,4 +1438,48 @@ export function materialNeeds({ lines, requests, orders, bins, counts }) {
         locations: bins.filter((b) => b.id === l.id && b.balance > 0),
       };
     });
+}
+
+// Supplier pack contents have six decimals so 1220 × 2440 mm stays 2.9768 m².
+function microUnits(n) {
+  const micro = Math.round(n * 1e6);
+  check(
+    typeof n === "number" &&
+      n > 0 &&
+      Number.isSafeInteger(micro) &&
+      micro / 1e6 === n,
+    "Isi kemasan harus positif, maksimal enam desimal",
+  );
+  return BigInt(micro);
+}
+export function packageOptions(quotes, need) {
+  if (!need.shortage || need.unsettled) return [];
+  const deficit = microUnits(need.shortage);
+  return matchingQuotes(quotes, need.line)
+    .filter(
+      (q) =>
+        q.packUnit &&
+        (!need.line.priceSource || q.sku === need.line.priceSource.sku),
+    )
+    .map((q) => {
+      const size = microUnits(q.packSize),
+        packs = (deficit + size - 1n) / size,
+        amount = packs * BigInt(q.packPrice),
+        volume = size * packs;
+      const remaining =
+        qty(need.line.volume) * qty(need.line.factor) +
+        BigInt(need.line.extraQty - need.line.reserved) * 1000n;
+      const budget = BigInt(need.line.limit) - BigInt(need.line.committed);
+      return {
+        quote: q,
+        packs: Number(packs),
+        amount: money(Number(amount)),
+        volume: money(Number(volume)) / 1e6,
+        excess: Number(volume - deficit) / 1e6,
+        extraVolume: volume > remaining ? Number(volume - remaining) / 1e6 : 0,
+        extraCost: amount > budget ? Number(amount - budget) : 0,
+        exact: volume % 1000n === 0n && volume <= 100000000000000n,
+      };
+    })
+    .sort((a, b) => a.amount - b.amount);
 }

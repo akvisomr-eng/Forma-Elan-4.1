@@ -1,5 +1,6 @@
 import {
   materialNeeds,
+  packageOptions,
   matchingQuotes,
   nestPanels,
   cabinetPanels,
@@ -212,6 +213,10 @@ function form(type, title, fields) {
         if (field.name)
           event[field.name] =
             field.type === "number" ? field.valueAsNumber : field.value.trim();
+      if (type === "materialQuote" && event.packUnit === "Tanpa kemasan") {
+        delete event.packUnit;
+        delete event.packSize;
+      } else if (type === "materialQuote") event.type = "packQuote";
       await save(event);
       render();
     } catch (err) {
@@ -1704,7 +1709,7 @@ function render() {
     add(
       master,
       "p",
-      "Gunakan satu SKU untuk spesifikasi dan satuan yang sama. Penawaran baru mengganti harga aktif SKU dari pemasok tersebut. Harga tidak termasuk konversi satuan.",
+      "Gunakan satu SKU untuk spesifikasi dan satuan yang sama. Penawaran baru mengganti harga aktif SKU dari pemasok tersebut. Untuk kemasan, masukkan harga per kemasan dan isi dalam satuan RAB. Contoh: lembar 1.220 × 2.440 mm = 2,9768 m². Harga dasar dibulatkan ke rupiah terdekat.",
     );
     const activeQuotes = state.quotes.filter((q) => q.active);
     if (suppliers.length) {
@@ -1712,9 +1717,33 @@ function render() {
         ["vendor", "Kode pemasok", suppliers.map((v) => v.code)],
         ["sku", "SKU material"],
         ["name", "Spesifikasi persis seperti BOQ"],
-        ["unit", "Satuan"],
-        price,
+        ["unit", "Satuan RAB"],
+        [
+          "packUnit",
+          "Kemasan",
+          [
+            "Tanpa kemasan",
+            "lembar",
+            "roll",
+            "batang",
+            "kotak",
+            "kaleng",
+            "set",
+            "sak",
+            "pak",
+            "dus",
+          ],
+        ],
+        ["packSize", "Isi per kemasan (satuan RAB)", 0.000001],
+        ["price", "Rp per kemasan / satuan lepas", 1],
       ]);
+      const packUnit = qf.elements.namedItem("packUnit"),
+        packSize = qf.elements.namedItem("packSize");
+      packUnit.onchange = () => {
+        packSize.disabled = packUnit.selectedIndex === 0;
+        packSize.value = "";
+      };
+      packUnit.onchange();
       const pick = add(
         add(master, "label", "Ambil spesifikasi dari draf atau master"),
         "select",
@@ -1734,6 +1763,9 @@ function render() {
         for (const k of ["name", "unit", "sku"])
           qf.elements.namedItem(k).value = l[k] || "";
         qf.elements.namedItem("price").value = "";
+        packUnit.value = l.packUnit || "Tanpa kemasan";
+        packUnit.onchange();
+        packSize.value = l.packSize || "";
       };
     }
     if (activeQuotes.length)
@@ -1753,7 +1785,8 @@ function render() {
         "Spesifikasi",
         "Satuan",
         "Pemasok",
-        "Harga",
+        "Kemasan",
+        "Harga dasar",
         "Status",
       ])
         add(header, "th", h);
@@ -1765,6 +1798,9 @@ function render() {
           q.name,
           q.unit,
           q.party,
+          q.packUnit
+            ? `${rp(q.packPrice)} / ${q.packUnit} (${q.packSize} ${q.unit})`
+            : "Lepas",
           rp(q.price),
           q.active ? "Aktif" : "Arsip",
         ])
@@ -1853,6 +1889,38 @@ function render() {
       if (n.unsettled) add(action, "small", "Tunggu keputusan opname");
       else if (!n.shortage) add(action, "small", "Tercakup");
       else {
+        try {
+          for (const opt of packageOptions(state.quotes, n)) {
+            const q = opt.quote;
+            const detail = add(action, "details");
+            add(
+              detail,
+              "summary",
+              `${q.party} · ${opt.packs} ${q.packUnit} · ${rp(opt.amount)}`,
+            );
+            add(
+              detail,
+              "p",
+              `${q.doc} · ${amountText(opt.volume)} ${l.unit} · kelebihan ${amountText(opt.excess)} ${l.unit}`,
+            );
+            if (opt.extraVolume)
+              add(
+                detail,
+                "p",
+                `Tambahan batas volume: ${amountText(opt.extraVolume)} ${l.unit}`,
+              );
+            if (opt.extraCost)
+              add(detail, "p", `Tambahan plafon: ${rp(opt.extraCost)}`);
+            if (!opt.exact)
+              add(
+                detail,
+                "p",
+                "Jumlah tidak dapat dicatat persis dalam satu PR. Periksa satuan dan batas transaksi.",
+              );
+          }
+        } catch {
+          add(action, "p", "Nilai konversi di luar batas. Periksa kemasan.");
+        }
         if (n.suggest) {
           const button = add(
             action,
@@ -1877,7 +1945,7 @@ function render() {
     add(
       planBox,
       "small",
-      "Isi PR hanya menyiapkan formulir. Periksa satuan, kemasan dan plafon sebelum mencatat.",
+      "Isi PR memakai kebutuhan bersih dalam satuan RAB, bukan hasil pembulatan kemasan. Estimasi kemasan berdasarkan volume, bukan pola potong. Periksa arah serat, susut, satuan dan plafon sebelum memesan.",
     );
     const prForm = form("requisition", "Permintaan pembelian (PR)", [
       ["id", "Kode material", mat],

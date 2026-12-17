@@ -606,3 +606,53 @@ test("net procurement avoids double counting pending requests, partial deliverie
   assert.equal(fraction.suggest, 0.5);
   assert.ok(fraction.fraction);
 });
+import { packageOptions } from "../src/costs.mjs";
+test("supplier packaging rounds net deficit up exactly and separates approval gaps", () => {
+  const line = {
+    ...plan,
+    volume: 15.75,
+    factor: 1,
+    unit: "m²",
+    name: "Panel",
+    price: 100000,
+  };
+  const q = {
+    type: "packQuote",
+    doc: "Q",
+    vendor: "V1",
+    sku: "P",
+    name: line.name,
+    unit: line.unit,
+    packUnit: "lembar",
+    packSize: 2.9768,
+    price: 297680,
+  };
+  const events = [line, base[2], procurement[3], q];
+  const state = ledger(events);
+  assert.equal(state.quotes[0].price, 100000);
+  const [o] = packageOptions(state.quotes, materialNeeds(state)[0]);
+  assert.deepEqual(
+    [
+      o.packs,
+      o.amount,
+      o.volume,
+      o.excess,
+      o.extraVolume,
+      o.extraCost,
+      o.exact,
+    ],
+    [6, 1786080, 17.8608, 2.1108, 2.1108, 211080, false],
+  );
+  const partial = ledger([...events, { ...buy, quantity: 4 }]);
+  assert.equal(
+    packageOptions(partial.quotes, materialNeeds(partial)[0])[0].packs,
+    4,
+  );
+  const exact = ledger([{ ...line, volume: 14.884 }, ...events.slice(1)]);
+  assert.equal(
+    packageOptions(exact.quotes, materialNeeds(exact)[0])[0].packs,
+    5,
+  );
+  for (const packSize of [0, -1, 2.1234567])
+    assert.throws(() => ledger([...events.slice(0, -1), { ...q, packSize }]));
+});

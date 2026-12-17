@@ -262,10 +262,12 @@ try {
     const quoteForm = estimate
       .locator("form")
       .filter({ hasText: "Catat harga pemasok" });
+    await quoteForm.locator("[name=packUnit]").selectOption("dus");
     for (const [k, v] of Object.entries({
       doc: "Q",
       sku: "K-1",
-      price: "35000",
+      price: "175000",
+      packSize: "5",
     }))
       await quoteForm.locator(`[name=${k}]`).fill(v);
     await quoteForm.locator("button").click();
@@ -286,6 +288,7 @@ try {
     await approval.locator("button").click();
     for (const name of ["Logistik", "Pengadaan", "Isi PR 12 m²"])
       await estimate.getByRole("button", { name, exact: true }).click();
+    await estimate.getByText(/Supplier · 3 dus/).waitFor();
     const request = estimate
       .locator("form")
       .filter({ hasText: "Permintaan pembelian" });
