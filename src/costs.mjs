@@ -80,6 +80,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     docs = new Set(),
     bills = new Map(),
     journal = [];
+  const quotations = new Map();
   const customers = new Map(),
     contracts = new Map(),
     invoices = new Map();
@@ -355,7 +356,38 @@ export function ledger(events, { validateAppend = false } = {}) {
       customers.set(doc, { code: doc, party: e.party, contact: e.contact });
       continue;
     }
+    if (type === "quotation") {
+      const customer = customers.get(e.customer);
+      check(approved && customer, "Sahkan RAB dan pilih pelanggan");
+      text(e.name);
+      const result = productionPrice(lines.values(), e);
+      check(result.profit >= 0, "Harga penawaran di bawah estimasi biaya");
+      quotations.set(doc, {
+        doc,
+        customer: e.customer,
+        party: customer.party,
+        name: e.name,
+        method: e.method,
+        percent: e.percent,
+        discount: e.discount,
+        overhead: e.overhead,
+        ...result,
+      });
+      continue;
+    }
     if (type === "contract") {
+      if (e.quotation) {
+        const q = quotations.get(e.quotation);
+        check(
+          q &&
+            !q.contract &&
+            q.customer === e.customer &&
+            q.amount === e.amount &&
+            q.name === e.name,
+          "Penawaran tidak sesuai atau sudah dikontrak",
+        );
+        q.contract = doc;
+      }
       const customer = customers.get(e.customer);
       check(approved && customer, "Sahkan RAB dan pilih pelanggan");
       text(e.name);
@@ -1000,6 +1032,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     report: financialReport(balances),
     counts: [...counts.values()],
     issues: [...issues.values()],
+    quotations: [...quotations.values()],
     customers: [...customers.values()],
     contracts: [...contracts.values()],
     invoices: [...invoices.values()],
@@ -1482,4 +1515,50 @@ export function packageOptions(quotes, need) {
       };
     })
     .sort((a, b) => a.amount - b.amount);
+}
+
+// Commercial estimate, not a posting to WIP or recognized COGS.
+export function productionPrice(
+  lines,
+  { overhead, method, percent, discount },
+) {
+  const categories = {
+    Material: 0,
+    Upah: 0,
+    Alat: 0,
+    Subkontrak: 0,
+    Lainnya: 0,
+  };
+  let direct = 0;
+  for (const l of lines) {
+    categories[l.category] = money(categories[l.category] + l.amount);
+    direct = money(direct + l.amount);
+  }
+  check(direct > 0, "RAB kosong");
+  const cost = money(direct + money(overhead));
+  check(["Markup", "Margin"].includes(method), "Metode harga tidak valid");
+  const basis = Math.round(percent * 100);
+  check(
+    Number.isSafeInteger(basis) &&
+      basis / 100 === percent &&
+      basis >= 0 &&
+      (method === "Margin" ? basis < 10000 : basis <= 100000),
+    "Margin 0–99,99% atau markup 0–1000%, maksimal dua desimal",
+  );
+  const gross =
+    method === "Markup"
+      ? round(BigInt(cost) * BigInt(10000 + basis), 10000n)
+      : round(BigInt(cost) * 10000n, BigInt(10000 - basis));
+  const amount = gross - money(discount);
+  check(amount > 0, "Diskon harus lebih kecil dari harga bruto");
+  const profit = amount - cost;
+  return {
+    categories,
+    direct,
+    cost,
+    gross,
+    amount,
+    profit,
+    margin: (100 * profit) / amount,
+  };
 }

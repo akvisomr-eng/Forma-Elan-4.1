@@ -73,6 +73,7 @@ export async function costs(sql, request, user, json) {
         ["payment", "finance"],
         ["customer", "sales"],
         ["contract", "manager"],
+        ["quotation", "sales"],
         ["invoice", "finance"],
         ["advance", "finance"],
         ["receipt", "finance"],
