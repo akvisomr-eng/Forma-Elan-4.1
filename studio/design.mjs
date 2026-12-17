@@ -79,7 +79,7 @@ function draw() {
   ctx.lineWidth = 1;
   ctx.strokeStyle = "#47594f";
   ctx.strokeRect(0, 0, w * scale, d * scale);
-  for (const i of items) {
+  for (const i of [...items].sort((a, b) => (a.lift || 0) - (b.lift || 0))) {
     const x = (i.x - i.w / 2) * scale,
       z = (i.z - i.d / 2) * scale,
       a = i.w * scale,
@@ -90,12 +90,76 @@ function draw() {
     ctx.fillRect(x, z, a, b);
     ctx.strokeRect(x, z, a, b);
     ctx.fillStyle = "#17352f";
-    ctx.fillText(i.name, i.x * scale, i.z * scale, Math.max(1, a - 4));
+    ctx.fillText(
+      (i.lift ? "↑ " : "") + i.name,
+      i.x * scale,
+      i.z * scale,
+      Math.max(1, a - 4),
+    );
   }
 }
+let historyFrames = [],
+  cursor = -1;
+function historyButtons() {
+  $("undoObj").disabled = cursor <= 0;
+  $("redoObj").disabled = cursor >= historyFrames.length - 1;
+}
+function clearFrames() {
+  historyFrames = [];
+  cursor = -1;
+  historyButtons();
+}
+function remember() {
+  const json = JSON.stringify(items);
+  if (historyFrames[cursor]?.json !== json) {
+    historyFrames.splice(cursor + 1);
+    historyFrames.push({ json });
+    if (historyFrames.length > 51) historyFrames.shift();
+    cursor = historyFrames.length - 1;
+  }
+  historyFrames[cursor].index = items.indexOf(selected);
+  historyButtons();
+}
+function restore(step) {
+  const frame = historyFrames[cursor + step];
+  if (!valid() || !frame) return;
+  cursor += step;
+  items = JSON.parse(frame.json);
+  selected = items[frame.index];
+  refresh();
+  notify(
+    step < 0
+      ? "Perubahan objek dibatalkan."
+      : "Perubahan objek diterapkan kembali.",
+  );
+}
+$("undoObj").onclick = () => restore(-1);
+$("redoObj").onclick = () => restore(1);
+$("duplicate").onclick = () =>
+  selected
+    ? insert(selected.key, null, selected)
+    : notify("Pilih objek dahulu.");
+$("stack").onclick = () => {
+  if (!valid() || !selected) return notify("Pilih objek dasar dahulu.");
+  if (items.length >= 30) return notify("Maksimal 30 objek.");
+  const lift =
+    Math.ceil(((selected.lift || 0) + selected.h) * 1000 - 1e-7) / 1000;
+  const i = { ...selected, lift, name: selected.name.slice(0, 44) + " atas" };
+  if (lift + i.h > room.h + 1e-7 || !place(i, room, i.x, i.z, items))
+    return notify(
+      "Salinan tidak muat di atas objek. Periksa tinggi dan ruang bebas.",
+    );
+  items.push(i);
+  selected = i;
+  refresh();
+  notify(
+    "Salinan ditambahkan tepat di atas objek. Edit elevasi untuk memberi jarak.",
+  );
+};
 function refresh() {
   draw();
   if (!valid()) return;
+  remember();
   if (mode === "model") view.build(data());
   const size = (i) =>
     `${i.name} · ${[i.rotated ? i.d : i.w, i.rotated ? i.w : i.d, i.h].map((n) => Math.round(n * 1000)).join(" × ")} mm · ${i.material || "Bahan belum dipilih"}`;
@@ -105,7 +169,21 @@ function refresh() {
   $("sizes").replaceChildren();
   for (const i of items) {
     const li = document.createElement("li");
-    li.textContent = size(i);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent =
+      "Edit · " +
+      size(i) +
+      " · Elevasi " +
+      Math.round((i.lift || 0) * 1000) +
+      " mm";
+    b.onclick = () => {
+      selected = i;
+      $("itemInfo").textContent = size(i);
+      draw();
+      editObject();
+    };
+    li.append(b);
     $("sizes").append(li);
   }
   $("takeoff").textContent =
@@ -150,6 +228,7 @@ $("generate").onclick = () => {
     return;
   }
   room = next;
+  clearFrames();
   items = generate(room, $("roomType").value, $("needs").value);
   selected = items[0];
   show("plan");
@@ -176,12 +255,12 @@ const point = (e) => {
     (e.clientY - r.top - top) / scale,
   ];
 };
-function insert(key, at) {
+function insert(key, at, copy) {
   if (!valid() || !Object.hasOwn(catalog, key))
     return notify("Buat desain terlebih dahulu.");
   if (items.length >= 30) return notify("Maksimal 30 objek.");
   show("plan");
-  const i = fit(key, room);
+  const i = copy ? { ...copy } : fit(key, room);
   let ok = place(i, room, ...(at || [room.w / 2, room.d / 2]), items);
   if (!at)
     for (let n = 0; n <= 400 && !ok; n++)
@@ -215,9 +294,10 @@ canvas.ondrop = (e) => {
 canvas.onpointerdown = (e) => {
   if (!valid()) return;
   const [x, z] = point(e);
-  selected = items.find(
-    (i) => Math.abs(i.x - x) <= i.w / 2 && Math.abs(i.z - z) <= i.d / 2,
-  );
+  selected = [...items]
+    .reverse()
+    .sort((a, b) => (b.lift || 0) - (a.lift || 0))
+    .find((i) => Math.abs(i.x - x) <= i.w / 2 && Math.abs(i.z - z) <= i.d / 2);
   if (selected) {
     canvas.setPointerCapture(e.pointerId);
     drag = [selected.x - x, selected.z - z, e.clientX, e.clientY];
@@ -386,6 +466,7 @@ $("sample").onclick = () => {
 $("surveyForm").addEventListener("reset", () => {
   clearFilm();
   clearTimeout(timer);
+  clearFrames();
   room = selected = null;
   items = [];
   show("plan");
@@ -474,6 +555,7 @@ if (parent !== window && window.frameElement?.id === "studioFrame") {
       for (const key of ["paint", "fabric", "finish", "floor"])
         $(key).value = p.design[key];
       room = dimensions();
+      clearFrames();
       items = p.design.items;
       selected = items[0];
       show("plan");
