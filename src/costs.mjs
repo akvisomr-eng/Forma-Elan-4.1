@@ -1126,3 +1126,67 @@ export function cabinetPanels({ items }) {
   });
   return rows;
 }
+
+// Largest first, guillotine splits. Keep door finishes separate from carcass stock.
+export function nestPanels(rows, kerf = 3, rotate = true) {
+  check(
+    Number.isInteger(kerf) && kerf >= 0 && kerf <= 20,
+    "Lebar potong 0–20 mm",
+  );
+  const sheets = [],
+    pending = [],
+    pieces = [];
+  for (const [object, , part, t, count, w, h] of rows) {
+    const stock = `${part === "Pintu" ? "Pintu" : "Bodi"} ${t} mm`;
+    const piece = { object, part, w, h, stock };
+    if (
+      w <= 0 ||
+      h <= 0 ||
+      !((w <= 1220 && h <= 2440) || (rotate && h <= 1220 && w <= 2440))
+    ) {
+      pending.push({ ...piece, count });
+      continue;
+    }
+    for (let n = 0; n < count; n++) pieces.push(piece);
+  }
+  pieces.sort((a, b) => b.w * b.h - a.w * a.h);
+  for (const piece of pieces) {
+    let best;
+    function consider(sheet) {
+      if (sheet.stock !== piece.stock) return;
+      sheet.free.forEach((r, index) => {
+        for (const [w, h] of rotate
+          ? [
+              [piece.w, piece.h],
+              [piece.h, piece.w],
+            ]
+          : [[piece.w, piece.h]]) {
+          if (w > r.w || h > r.h) continue;
+          const score = Math.min(r.w - w, r.h - h);
+          if (!best || score < best.score)
+            best = { sheet, index, r, w, h, score };
+        }
+      });
+    }
+    sheets.forEach(consider);
+    if (!best) {
+      const sheet = {
+        stock: piece.stock,
+        free: [{ x: 0, y: 0, w: 1220, h: 2440 }],
+        cuts: [],
+        unused: 1220 * 2440,
+      };
+      sheets.push(sheet);
+      consider(sheet);
+    }
+    const { sheet, index, r, w, h } = best;
+    sheet.cuts.push({ ...piece, x: r.x, y: r.y, w, h });
+    sheet.unused -= w * h;
+    sheet.free.splice(index, 1);
+    if (r.w > w + kerf)
+      sheet.free.push({ x: r.x + w + kerf, y: r.y, w: r.w - w - kerf, h });
+    if (r.h > h + kerf)
+      sheet.free.push({ x: r.x, y: r.y + h + kerf, w: r.w, h: r.h - h - kerf });
+  }
+  return { sheets, pending };
+}

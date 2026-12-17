@@ -160,3 +160,32 @@ test("gross panel schedule flags oversize boards and preserves rotated dimension
     parts,
   );
 });
+import { nestPanels } from "../src/costs.mjs";
+test("sheet simulation separates finishes, reserves kerf, reports oversized and conserves area", () => {
+  const rows = [
+    [1, "", "Sisi", 18, 2, 610, 2440],
+    [1, "", "Pintu", 18, 1, 500, 500],
+    [1, "", "Atas", 18, 2, 3000, 600],
+  ];
+  assert.equal(nestPanels(rows, 0).sheets.length, 2);
+  const { sheets, pending } = nestPanels(rows);
+  assert.equal(sheets.length, 3);
+  assert.equal(pending[0].count, 2);
+  const r = [[1, "", "Sisi", 18, 9, 1500, 300]];
+  assert.equal(nestPanels(r, 3, false).pending.length, 1);
+  const plan = nestPanels(r);
+  assert.equal(plan.sheets.length, 3);
+  for (const s of plan.sheets) {
+    assert.equal(s.unused + s.cuts.length * 450000, 1220 * 2440);
+    for (const [j, a] of s.cuts.entries()) {
+      assert.ok(a.x + a.w <= 1220 && a.y + a.h <= 2440);
+      for (const b of s.cuts.slice(j + 1))
+        assert.ok(
+          a.x + a.w + 3 <= b.x ||
+            a.y + a.h + 3 <= b.y ||
+            b.x + b.w + 3 <= a.x ||
+            b.y + b.h + 3 <= a.y,
+        );
+    }
+  }
+});

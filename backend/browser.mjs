@@ -127,6 +127,8 @@ try {
     await click("Urai lemari & kitchen set menjadi bahan");
     await p.getByText(/Panel bodi 18 mm/).first().waitFor();
     await p.getByText(/Daftar panel bruto/).first().click();
+    await p.getByText("Simulasi susunan lembar").first().click();
+    await p.getByText(/panel belum tertata/).first().waitFor();
     const download = p.waitForEvent("download");
     await click("Unduh CSV panel");
     assert.match((await download).suggestedFilename(), /^panel-bruto-revisi-/);
