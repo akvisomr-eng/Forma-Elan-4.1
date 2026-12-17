@@ -251,7 +251,7 @@ export function ledger(events, { validateAppend = false } = {}) {
         p && !imported.has(e.source),
         "Revisi tidak ditemukan atau sudah diimpor",
       );
-      const items = surveyBoq(p);
+      const items = surveyBoq(p, e.recipe);
       check(Array.isArray(e.rates) && e.rates.length === items.length);
       items.forEach((l, j) => {
         const rate = e.rates[j];
@@ -1039,7 +1039,9 @@ export function parseBankCsv(source) {
   });
 }
 
-export function surveyBoq({ design, room }) {
+// Preserve the original unit-based calculation when replaying older documents.
+export function surveyBoq({ design, room }, recipe = "unit") {
+  check(["unit", "cabinet-v1"].includes(recipe), "Resep BOM tidak dikenal");
   const { w, d, h } = design.room;
   const lines = [];
   function item(work, name, volume, unit) {
@@ -1055,13 +1057,36 @@ export function surveyBoq({ design, room }) {
   item("Lantai", `Lantai ${design.floor || ""}`, w * d, "m²");
   item("Dinding", `Cat ${design.paint}`, 2 * (w + d) * h, "m²");
   const counts = new Map();
+  const materials = new Map();
+  function material(name, volume, unit = "m²") {
+    const previous = materials.get(name);
+    materials.set(name, { volume: (previous?.volume ?? 0) + volume, unit });
+  }
   for (const i of design.items) {
+    if (recipe === "cabinet-v1" && ["wardrobe", "counter"].includes(i.key)) {
+      const [width, depth] = i.rotated ? [i.d, i.w] : [i.w, i.d];
+      const height = i.h;
+      const doors = Math.ceil(width / 0.6);
+      material("Panel bodi 18 mm", 2 * depth * (height + width));
+      material("Panel belakang 6 mm", width * height);
+      material(
+        `Panel pintu 18 mm · ${design.fabric} ${design.finish || ""}`,
+        width * height,
+      );
+      material("Edging pintu", 2 * (width + doors * height), "m");
+      material("Engsel", doors * (height > 1.5 ? 4 : 2), "buah");
+      material("Handle", doors, "buah");
+      if (i.key === "counter") material("Top table", width * depth);
+      continue;
+    }
     const size = (i.rotated ? [i.d, i.w, i.h] : [i.w, i.d, i.h])
       .map((v) => Math.round(v * 1000))
       .join("×");
     const name = `${i.name} ${size} mm · ${design.fabric} ${design.finish || ""}`;
     counts.set(name, (counts.get(name) || 0) + 1);
   }
+  for (const [name, { volume, unit }] of materials)
+    item("Bahan kabinet", name, volume, unit);
   for (const [name, n] of counts) item("Furnitur", name, n, "unit");
   return lines;
 }

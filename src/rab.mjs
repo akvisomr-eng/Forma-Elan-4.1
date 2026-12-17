@@ -644,7 +644,7 @@ function render() {
     frame.allow = "camera; xr-spatial-tracking";
     frame.style.cssText = "width:100%;height:82vh;border:0";
     const panel = add($("#actions"), "div");
-    function preview(source, p, index) {
+    function preview(source, p, index, recipe = "unit") {
       panel.replaceChildren();
       add(panel, "h3", `BOQ · ${p.room.roomName} · revisi ${index + 1}`);
       add(
@@ -658,7 +658,36 @@ function render() {
           (r) => r.payload.type === "surveyPlan" && r.payload.source === source,
         );
       const f = add(panel, "form");
-      const inputs = surveyBoq(p).map((l) => {
+      if (p.design.items.some((i) => ["wardrobe", "counter"].includes(i.key))) {
+        const toggle = add(
+          panel,
+          "button",
+          recipe === "unit"
+            ? "Urai lemari & kitchen set menjadi bahan"
+            : "Kembali ke harga per unit",
+        );
+        panel.insertBefore(toggle, f);
+        toggle.onclick = () => {
+          if (
+            f.querySelector("input:valid") &&
+            [...f.querySelectorAll("input")].some(
+              (el) => el.value !== el.defaultValue,
+            ) &&
+            !confirm(
+              "Ganti metode dan hapus harga serta koefisien yang sudah diisi?",
+            )
+          )
+            return;
+          preview(source, p, index, recipe === "unit" ? "cabinet-v1" : "unit");
+        };
+        if (recipe === "cabinet-v1")
+          add(
+            f,
+            "p",
+            "Estimasi bruto, bukan daftar potong. Bodi: dua sisi, atas dan bawah. Pintu maks. 60 cm, 1 handle, 2 engsel (4 jika tinggi > 1,5 m). Edging keliling pintu. Top table khusus kitchen set. Belum termasuk rak, sekat, laci, upah dan susut.",
+          );
+      }
+      const inputs = surveyBoq(p, recipe).map((l) => {
         const box = add(f, "div");
         add(box, "b", `${l.name} · ${l.volume} ${l.unit}`);
         function number(label, min) {
@@ -669,7 +698,7 @@ function render() {
           return el;
         }
         const factor = number("Koefisien", "0.001");
-        factor.value = 1;
+        factor.defaultValue = "1";
         const price = number("Rp / " + l.unit, "1");
         return { factor, price, volume: l.volume };
       });
@@ -705,6 +734,7 @@ function render() {
           try {
             await save({
               type: "surveyPlan",
+              recipe,
               source,
               doc: "BOQ-" + crypto.randomUUID(),
               rates: inputs.map(({ factor, price }) => ({
