@@ -1,4 +1,5 @@
 import {
+  matchingQuotes,
   nestPanels,
   cabinetPanels,
   surveyBoq,
@@ -218,6 +219,7 @@ function form(type, title, fields) {
       button.disabled = false;
     }
   };
+  return f;
 }
 async function save(event) {
   if (live && !token) throw Error("Silakan masuk");
@@ -533,7 +535,10 @@ function render() {
         l.volume + " " + l.workUnit,
         l.factor,
         l.need + " " + l.unit,
-        rp(l.price),
+        rp(l.price) +
+          (l.priceSource
+            ? ` · ${l.priceSource.sku} · ${l.priceSource.party} · ${l.priceSource.quote}`
+            : ""),
         rp(l.amount),
         rp(l.actual),
         rp(l.amount - l.actual),
@@ -821,7 +826,38 @@ function render() {
       const factor = number("Koefisien", "0.001");
       factor.defaultValue = "1";
       const price = number("Rp / " + l.unit, "1");
-      return { factor, price, volume: l.volume };
+      const matches = matchingQuotes(state.quotes, l);
+      let sourceSelect;
+      if (matches.length && !locked) {
+        sourceSelect = add(
+          add(box, "label", "Penawaran aktif · termurah dahulu"),
+          "select",
+        );
+        for (const q of matches)
+          sourceSelect.add(
+            new Option(
+              `${rp(q.price)} · ${q.sku} · ${q.party} · ${q.doc}`,
+              q.doc,
+            ),
+          );
+        sourceSelect.add(new Option("Harga manual", ""));
+        const useQuote = () => {
+          const q = matches.find((v) => v.doc === sourceSelect.value);
+          price.readOnly = !!q;
+          price.value = q ? q.price : "";
+        };
+        useQuote();
+        sourceSelect.onchange = () => {
+          useQuote();
+          f.oninput();
+        };
+      } else if (!locked)
+        add(
+          box,
+          "small",
+          "Belum ada harga cocok · isi manual atau buka Logistik → Pemasok.",
+        );
+      return { factor, price, sourceSelect, volume: l.volume };
     });
     const total = add(f, "strong", "Isi harga satuan");
     f.oninput = () => {
@@ -844,6 +880,7 @@ function render() {
         total.textContent = "Lengkapi harga dan koefisien yang valid";
       }
     };
+    f.oninput();
     if (locked) {
       add(f, "p", "RAB terkunci atau revisi sudah diimpor.");
       f.onsubmit = (e) => e.preventDefault();
@@ -862,7 +899,8 @@ function render() {
             recipe,
             source,
             doc: "BOQ-" + crypto.randomUUID(),
-            rates: inputs.map(({ factor, price }) => ({
+            rates: inputs.map(({ factor, price, sourceSelect }) => ({
+              ...(sourceSelect?.value ? { quote: sourceSelect.value } : {}),
               factor: factor.valueAsNumber,
               price: price.valueAsNumber,
             })),
@@ -1660,6 +1698,78 @@ function render() {
       ["party", "Nama pemasok"],
       ["contact", "Kontak"],
     ]);
+    const master = add($("#actions"), "div");
+    add(master, "h3", "Master material & harga proyek");
+    add(
+      master,
+      "p",
+      "Gunakan satu SKU untuk spesifikasi dan satuan yang sama. Penawaran baru mengganti harga aktif SKU dari pemasok tersebut. Harga tidak termasuk konversi satuan.",
+    );
+    const activeQuotes = state.quotes.filter((q) => q.active);
+    if (suppliers.length) {
+      const qf = form("materialQuote", "Catat harga pemasok", [
+        ["vendor", "Kode pemasok", suppliers.map((v) => v.code)],
+        ["sku", "SKU material"],
+        ["name", "Spesifikasi persis seperti BOQ"],
+        ["unit", "Satuan"],
+        price,
+      ]);
+      const pick = add(
+        add(master, "label", "Ambil spesifikasi dari draf atau master"),
+        "select",
+      );
+      pick.add(new Option("Pilih spesifikasi…", ""));
+      const specs = new Map();
+      for (const l of [
+        ...state.drafts.flatMap((d) => d.items),
+        ...state.quotes,
+      ])
+        specs.set(JSON.stringify([l.name, l.unit, l.sku || ""]), l);
+      for (const [key, l] of specs)
+        pick.add(new Option(`${l.sku || "Draf"} · ${l.name} / ${l.unit}`, key));
+      pick.onchange = () => {
+        const l = specs.get(pick.value);
+        if (!l) return;
+        for (const k of ["name", "unit", "sku"])
+          qf.elements.namedItem(k).value = l[k] || "";
+        qf.elements.namedItem("price").value = "";
+      };
+    }
+    if (activeQuotes.length)
+      form("withdrawQuote", "Nonaktifkan penawaran", [
+        ["quote", "Nomor penawaran", activeQuotes.map((q) => q.doc)],
+        ["reason", "Alasan"],
+      ]);
+    if (state.quotes.length) {
+      const history = add($("#actions"), "div");
+      history.style.overflowX = "auto";
+      add(history, "h3", "Riwayat harga · terbaru dahulu");
+      const grid = add(history, "table");
+      const header = add(grid, "tr");
+      for (const h of [
+        "Bukti",
+        "SKU",
+        "Spesifikasi",
+        "Satuan",
+        "Pemasok",
+        "Harga",
+        "Status",
+      ])
+        add(header, "th", h);
+      for (const q of [...state.quotes].reverse()) {
+        const tr = add(grid, "tr");
+        for (const v of [
+          q.doc,
+          q.sku,
+          q.name,
+          q.unit,
+          q.party,
+          rp(q.price),
+          q.active ? "Aktif" : "Arsip",
+        ])
+          add(tr, "td", v);
+      }
+    }
     return;
   }
   if (tab === 6) {
