@@ -586,3 +586,23 @@ test("import references are unique across documents, matchable, and never create
     ]),
   );
 });
+import { materialNeeds } from "../src/costs.mjs";
+test("net procurement avoids double counting pending requests, partial deliveries and usage", () => {
+  const net = (events) => materialNeeds(ledger(events))[0];
+  assert.equal(net(base).suggest, 5);
+  assert.equal(net([...base, pr]).suggest, 3);
+  const partial = net([...procurement, incoming]);
+  assert.deepEqual(
+    [partial.pr, partial.po, partial.shortage, partial.suggest],
+    [0, 1.5, 3, 3],
+  );
+  assert.equal(net([...base, buy, use]).suggest, 3);
+  assert.equal(net([...base, buy, count]).suggest, 0);
+  const loss = net([...base, buy, count, approveCount]);
+  assert.deepEqual([loss.shortage, loss.suggest, loss.overCap], [4, 3, true]);
+  const gain = net([...base, buy, { ...count, quantity: 4 }, approveCount]);
+  assert.equal(gain.suggest, 1);
+  const fraction = net([{ ...plan, volume: 1.001, factor: 0.5 }, base[2]]);
+  assert.equal(fraction.suggest, 0.5);
+  assert.ok(fraction.fraction);
+});
