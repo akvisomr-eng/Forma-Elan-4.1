@@ -64,11 +64,13 @@ function form(type, title, fields) {
   for (const [key, label, opts] of [
     [
       "doc",
-      type === "supplier"
-        ? "Kode pemasok"
-        : type === "warehouse"
-          ? "Kode gudang"
-          : "Nomor bukti",
+      type === "bankLine"
+        ? "Ref. bank unik"
+        : type === "supplier"
+          ? "Kode pemasok"
+          : type === "warehouse"
+            ? "Kode gudang"
+            : "Nomor bukti",
     ],
     ...fields,
   ]) {
@@ -77,6 +79,7 @@ function form(type, title, fields) {
       Array.isArray(opts) ? "select" : "input",
     );
     input.name = key;
+    if (key === "date") input.type = "date";
     if (key === "period") input.type = "month";
     input.required = true;
     if (Array.isArray(opts)) opts.forEach((v) => add(input, "option", v));
@@ -142,6 +145,9 @@ function render() {
     shifts,
     assets,
     taxDue,
+    bankEntries,
+    statements,
+    matches,
     closes,
     counts,
     issues,
@@ -229,6 +235,7 @@ function render() {
     "Aset",
     "Pajak upah",
     "Tutup periode",
+    "Rekonsiliasi bank",
   ];
   $("h1").textContent = labels[tab];
   const groups = {
@@ -237,7 +244,7 @@ function render() {
     Logistik: [7, 6, 1, 9, 10, 11, 12],
     Komersial: [13, 14, 15],
     Operasi: [23, 24, 25],
-    Keuangan: [4, 26, 16, 2, 17, 5, 18, 19, 20, 27, 3],
+    Keuangan: [4, 26, 16, 2, 17, 5, 18, 19, 28, 20, 27, 3],
   };
   const active = Object.keys(groups).find((g) => groups[g].includes(tab));
   const primary = add($("nav"), "div"),
@@ -299,6 +306,7 @@ function render() {
       "Bukti|Aset|Kode|Perolehan|Nilai|Bulan|Akumulasi|Nilai buku",
       "Bukti|Kode|Potongan|Setoran",
       "Bulan|Bukti|Urutan|Pendapatan|Realisasi|Hasil|Kas neto|Catatan",
+      "Tanggal|Ref. bank|Keterangan|Arah|Nilai|Bukti jurnal|Status|Bukti kontrol",
     ]
       .at(tab)
       .split("|"),
@@ -349,7 +357,8 @@ function render() {
         p.invoice,
         p.method,
         ["payment", "receipt", "advance"].includes(p.type) ? rp(p.amount) : "",
-        p.contract ??
+        p.statement ??
+          p.contract ??
           p.customer ??
           p.reference ??
           p.count ??
@@ -422,6 +431,89 @@ function render() {
   const method = ["method", "Metode", ["Bank", "Kas"]],
     amount = ["amount", "Nilai (Rp)", 1];
   const period = ["period", "Bulan (YYYY-MM)"];
+  if (tab === 28) {
+    const active = statements.filter((s) => !s.void),
+      pending = active.filter((s) => !s.match),
+      open = bankEntries.filter((j) => !j.match),
+      paired = matches.filter((m) => !m.undo);
+    const net = (list) =>
+      list.reduce(
+        (n, x) => n + (x.direction === "Masuk" ? x.amount : -x.amount),
+        0,
+      );
+    const area = $("section");
+    const summary = add(
+      area,
+      "p",
+      `Mutasi rekening ${rp(net(active))} · Jurnal bank ${rp(net(bankEntries))} · Selisih ${rp(net(active) - net(bankEntries))}`,
+    );
+    table.before(summary);
+    const note = add(
+      area,
+      "p",
+      `Belum cocok: ${pending.length} mutasi dan ${open.length} jurnal. Nilai bersih tanpa saldo awal, hanya untuk proyek ini.`,
+    );
+    table.before(note);
+    const byDoc = new Map(matches.map((m) => [m.doc, m]));
+    for (const s of statements)
+      row([
+        s.date,
+        s.doc,
+        s.reason,
+        s.direction,
+        rp(s.amount),
+        byDoc.get(s.match)?.reference ?? "—",
+        s.void ? "Dibatalkan" : s.match ? "Cocok" : "Belum cocok",
+        s.void ?? s.match ?? "—",
+      ]);
+    for (const j of open)
+      row([
+        "—",
+        "—",
+        "Jurnal tanpa pasangan",
+        j.direction,
+        rp(j.amount),
+        j.doc,
+        "Belum cocok",
+        "—",
+      ]);
+    form("bankLine", "Mutasi rekening manual", [
+      ["date", "Tanggal bank"],
+      ["direction", "Arah", ["Masuk", "Keluar"]],
+      amount,
+      ["reason", "Keterangan"],
+    ]);
+    if (pending.length && open.length) {
+      form("bankMatch", "Cocokkan satu ke satu", [
+        ["statement", "Ref. bank", pending.map((s) => s.doc)],
+        ["reference", "Bukti jurnal", open.map((j) => j.doc)],
+      ]);
+      const f = $("#actions form:last-child"),
+        ref = f.elements.reference;
+      const filter = () => {
+        const line = pending[f.elements.statement.selectedIndex];
+        ref.replaceChildren();
+        for (const j of open)
+          if (j.amount === line.amount && j.direction === line.direction)
+            add(ref, "option", j.doc);
+        f.querySelector("button").disabled = !ref.length;
+        if (!ref.length) add(ref, "option", "Tidak ada pasangan");
+      };
+      f.elements.statement.onchange = filter;
+      filter();
+    }
+    if (paired.length)
+      form("bankUndo", "Batalkan pencocokan", [
+        ["reference", "Bukti kontrol", paired.map((m) => m.doc)],
+        ["reason", "Alasan"],
+      ]);
+    if (pending.length)
+      form("bankVoid", "Batalkan mutasi salah input", [
+        ["reference", "Ref. bank", pending.map((s) => s.doc)],
+        ["reason", "Alasan"],
+      ]);
+    return;
+  }
   if (tab === 21) {
     const area = $("section");
     table.remove();

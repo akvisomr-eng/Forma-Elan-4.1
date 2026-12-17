@@ -47,6 +47,18 @@ try {
   await p.reload();
   await click("Direksi");
   assert.match(await p.locator("#stats").innerText(), /200.000/);
+  await click("Keuangan");
+  await submit("Catat pembayaran", { doc: "BK", amount: "200000" });
+  await click("Rekonsiliasi bank");
+  await submit("Mutasi rekening manual", {
+    doc: "ST1",
+    date: "2026-01-31",
+    direction: "Keluar",
+    amount: "200000",
+    reason: "Upah",
+  });
+  await submit("Cocokkan satu ke satu", { doc: "MATCH" });
+  assert.match(await p.locator("section").innerText(), /0 mutasi dan 0 jurnal/);
   for (const size of [1280, 390]) {
     await p.setViewportSize({ width: size, height: 850 });
     let count = 0;
@@ -62,7 +74,7 @@ try {
         assert.equal(await p.locator("h1").innerText(), label);
       }
     }
-    assert.equal(count, 28);
+    assert.equal(count, 29);
     console.log(size, count);
   }
   assert.deepEqual(errors, []);

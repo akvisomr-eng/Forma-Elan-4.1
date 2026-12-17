@@ -49,6 +49,10 @@ export function ledger(events, { validateAppend = false } = {}) {
     bills.set(doc, { doc, id, party, amount, remaining: amount });
     journal.push({ doc, id, debit, credit: "2100 Utang", amount });
   }
+  const statements = new Map(),
+    matched = new Map(),
+    matches = new Map();
+  const bank = "1110 Bank";
   const postings = new Map();
   const wip = "1500 Pekerjaan berjalan",
     hpp = "5100 Harga pokok proyek";
@@ -109,6 +113,67 @@ export function ledger(events, { validateAppend = false } = {}) {
     text(doc);
     check(!docs.has(doc), "Nomor bukti sudah dipakai");
     docs.add(doc);
+    if (type === "bankLine") {
+      text(e.date);
+      text(e.reason);
+      check(
+        /^20\d{2}-\d{2}-\d{2}$/.test(e.date) &&
+          Number.isFinite(Date.parse(e.date)) &&
+          new Date(e.date).toISOString().slice(0, 10) === e.date,
+        "Tanggal mutasi tidak valid",
+      );
+      check(
+        ["Masuk", "Keluar"].includes(e.direction) && money(e.amount) > 0,
+        "Arah atau nilai mutasi tidak valid",
+      );
+      statements.set(doc, {
+        doc,
+        date: e.date,
+        direction: e.direction,
+        amount: e.amount,
+        reason: e.reason,
+      });
+      continue;
+    }
+    if (type === "bankMatch") {
+      const line = statements.get(e.statement);
+      check(line && !line.match && !line.void, "Mutasi tidak tersedia");
+      const entry = journal.find(
+        (j) => j.doc === e.reference && (j.debit === bank || j.credit === bank),
+      );
+      check(entry && !matched.has(entry.doc), "Bukti bank tidak tersedia");
+      check(
+        entry.amount === line.amount &&
+          (entry.debit === bank ? "Masuk" : "Keluar") === line.direction,
+        "Nominal dan arah wajib sama",
+      );
+      line.match = doc;
+      matched.set(entry.doc, doc);
+      matches.set(doc, { doc, statement: line.doc, reference: entry.doc });
+      continue;
+    }
+    if (type === "bankUndo") {
+      const match = matches.get(e.reference);
+      text(e.reason);
+      check(
+        match && !match.undo,
+        "Pencocokan sudah dibatalkan atau tidak ditemukan",
+      );
+      match.undo = doc;
+      matched.delete(match.reference);
+      delete statements.get(match.statement).match;
+      continue;
+    }
+    if (type === "bankVoid") {
+      const line = statements.get(e.reference);
+      text(e.reason);
+      check(
+        line && !line.match && !line.void,
+        "Batalkan pencocokan dahulu atau periksa bukti",
+      );
+      line.void = doc;
+      continue;
+    }
     if (type === "customer") {
       text(e.party);
       text(e.contact);
@@ -722,6 +787,16 @@ export function ledger(events, { validateAppend = false } = {}) {
     assets: [...assets.values()],
     closes,
     taxDue,
+    statements: [...statements.values()],
+    matches: [...matches.values()],
+    bankEntries: journal
+      .filter((j) => j.debit === bank || j.credit === bank)
+      .map((j) => ({
+        doc: j.doc,
+        direction: j.debit === bank ? "Masuk" : "Keluar",
+        amount: j.amount,
+        match: matched.get(j.doc),
+      })),
     postings: [...postings.values()],
     report: financialReport(balances),
     counts: [...counts.values()],

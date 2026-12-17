@@ -495,3 +495,63 @@ test("dashboard exposure does not double count deliveries or issues", () => {
   assert.equal(f.contracted, 1000000);
   assert.equal(f.exposure, 100000);
 });
+const bankLine = {
+  type: "bankLine",
+  doc: "B1",
+  date: "2026-02-28",
+  reason: "Invoice R",
+  amount: 40000,
+  direction: "Keluar",
+};
+const match = {
+  type: "bankMatch",
+  doc: "M1",
+  statement: "B1",
+  reference: "PAY1",
+};
+const bankHistory = [...base, buy, pay, bankLine];
+test("exact bank reconciliation leaves accounting unchanged and prevents duplicate use", () => {
+  const history = [...bankHistory, match];
+  const s = ledger(history);
+  assert.deepEqual(s.journal, ledger([...base, buy, pay]).journal);
+  assert.equal(s.bankEntries[0].match, "M1");
+  assert.equal(s.statements[0].match, "M1");
+  assert.throws(() =>
+    ledger([
+      ...history,
+      { ...bankLine, doc: "B2" },
+      { ...match, doc: "M2", statement: "B2" },
+    ]),
+  );
+});
+test("reject cash, direction and amount mismatch, impossible dates", () => {
+  for (const event of [
+    { ...bankLine, direction: "Masuk" },
+    { ...bankLine, amount: 1 },
+    { ...bankLine, date: "2026-02-30" },
+  ])
+    assert.throws(() => ledger([...base, buy, pay, event, match]));
+  assert.throws(() =>
+    ledger([...base, buy, { ...pay, method: "Kas" }, bankLine, match]),
+  );
+});
+test("undo releases both sides, void retains history and excludes rematching", () => {
+  const undo = {
+    type: "bankUndo",
+    doc: "U1",
+    reference: "M1",
+    reason: "Koreksi",
+  };
+  const cancel = {
+    type: "bankVoid",
+    doc: "V1",
+    reference: "B1",
+    reason: "Salah",
+  };
+  assert.throws(() => ledger([...bankHistory, match, cancel]));
+  const history = [...bankHistory, match, undo, cancel];
+  const s = ledger(history);
+  assert.equal(s.matches[0].undo, "U1");
+  assert.equal(s.bankEntries[0].match, undefined);
+  assert.throws(() => ledger([...history, { ...match, doc: "M2" }]));
+});
