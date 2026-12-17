@@ -82,7 +82,12 @@ function form(type, title, fields) {
     else if (opts) {
       input.type = "number";
       input.step = opts;
-      input.min = type === "count" || type === "extension" ? 0 : opts;
+      input.min =
+        ["applied", "retention"].includes(key) ||
+        type === "count" ||
+        type === "extension"
+          ? 0
+          : opts;
     }
   }
   const button = add(
@@ -129,6 +134,12 @@ function render() {
   const {
     counts,
     issues,
+    customers,
+    contracts,
+    invoices,
+    held,
+    receivable,
+    revenue,
     warehouses,
     bins,
     movements,
@@ -160,6 +171,9 @@ function render() {
     ["Sisa anggaran", budget - actual],
     ["Persediaan", inventory],
     ["Utang", payable],
+    ["Piutang ditagih", receivable],
+    ["Retensi", held],
+    ["Pendapatan termin", revenue],
   ])
     add(add($("#stats"), "article", label), "strong", rp(n));
   [
@@ -176,6 +190,9 @@ function render() {
     "Kartu stok",
     "Opname",
     "Retur proyek",
+    "Pelanggan",
+    "Kontrak & DP",
+    "Termin & piutang",
   ].forEach((label, i) => {
     const b = add($("nav"), "button", label);
     if (i === tab) b.className = "active";
@@ -209,6 +226,9 @@ function render() {
       "Bukti|Gudang|Kode|Masuk|Keluar|Saldo|Satuan",
       "Bukti|Gudang|Material|Buku|Fisik|Selisih|Satuan|Catatan|Status|Bukti keputusan",
       "Bukti pemakaian|Kode|Material|Sisa dapat diretur|Satuan|Nilai sisa",
+      "Kode|Pelanggan|Kontak",
+      "Kontrak|Pelanggan|Pekerjaan|Nilai|Ditagihkan|Sisa kontrak|Sisa DP|Kas diterima",
+      "Invoice|Kontrak|Pelanggan|Bukti progres|Bruto|Potongan DP|Retensi tertahan|Diterima langsung|Sisa tagihan|Pelepasan",
     ]
       .at(tab)
       .split("|"),
@@ -258,8 +278,14 @@ function render() {
         p.price,
         p.invoice,
         p.method,
-        p.type === "payment" ? rp(p.amount) : "",
-        p.count ?? p.issue ?? p.po ?? p.pr ?? p.vendor,
+        ["payment", "receipt", "advance"].includes(p.type) ? rp(p.amount) : "",
+        p.contract ??
+          p.customer ??
+          p.count ??
+          p.issue ??
+          p.po ??
+          p.pr ??
+          p.vendor,
         p.type === "extension" ? rp(p.amount) : "",
         p.reason,
       ]),
@@ -322,6 +348,96 @@ function render() {
   const locations = warehouses.map((w) => w.code),
     locationField = ["location", "Gudang", locations];
   const materials = new Map(lines.map((l) => [l.id, l]));
+  const method = ["method", "Metode", ["Bank", "Kas"]],
+    amount = ["amount", "Nilai (Rp)", 1];
+  if (tab === 13) {
+    customers.forEach((c) => row([c.code, c.party, c.contact]));
+    form("customer", "Pelanggan proyek", [
+      ["party", "Nama pelanggan"],
+      ["contact", "Kontak"],
+    ]);
+    return;
+  }
+  if (tab === 14) {
+    contracts.forEach((c) =>
+      row([
+        c.doc,
+        c.party,
+        c.name,
+        rp(c.amount),
+        rp(c.billed),
+        rp(c.amount - c.billed),
+        rp(c.advance),
+        rp(c.received),
+      ]),
+    );
+    if (approved && customers.length)
+      form("contract", "Kontrak / SPK", [
+        ["customer", "Kode pelanggan", customers.map((c) => c.code)],
+        ["name", "Lingkup pekerjaan"],
+        amount,
+      ]);
+    else
+      add(
+        $("section"),
+        "p",
+        "Sahkan RAB dan daftarkan pelanggan terlebih dahulu.",
+      );
+    const available = contracts.filter((c) => c.amount > c.billed + c.advance);
+    if (available.length)
+      form("advance", "Catat uang muka diterima", [
+        ["contract", "Kontrak", available.map((c) => c.doc)],
+        method,
+        amount,
+      ]);
+    return;
+  }
+  if (tab === 15) {
+    invoices.forEach((i) =>
+      row([
+        i.doc,
+        i.contract,
+        i.party,
+        i.certificate,
+        rp(i.amount),
+        rp(i.applied),
+        rp(i.held),
+        rp(i.paid),
+        rp(i.remaining),
+        i.release ?? "—",
+      ]),
+    );
+    const open = contracts.filter((c) => c.billed < c.amount),
+      due = invoices.filter((i) => i.remaining),
+      locked = invoices.filter((i) => i.held);
+    add(
+      $("section"),
+      "p",
+      "Hanya untuk progres yang sudah disahkan dan layak diakui sebagai pendapatan. Isi 0 jika tanpa DP atau retensi.",
+    );
+    if (!contracts.length)
+      add($("section"), "p", "Tambahkan kontrak melalui Kontrak & DP.");
+    if (open.length)
+      form("invoice", "Tagih termin", [
+        ["contract", "Kontrak", open.map((c) => c.doc)],
+        ["certificate", "Nomor BA progres"],
+        ["amount", "Bruto (Rp)", 1],
+        ["applied", "Potongan DP (Rp)", 1],
+        ["retention", "Retensi (Rp)", 1],
+      ]);
+    if (due.length)
+      form("receipt", "Catat penerimaan", [
+        ["invoice", "Invoice", due.map((i) => i.doc)],
+        method,
+        amount,
+      ]);
+    if (locked.length)
+      form("release", "Lepas seluruh retensi", [
+        ["invoice", "Invoice", locked.map((i) => i.doc)],
+        ["reason", "Dasar pelepasan"],
+      ]);
+    return;
+  }
   if (tab === 11) {
     for (const c of counts)
       row([

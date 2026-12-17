@@ -47,6 +47,15 @@ export function ledger(events, { validateAppend = false } = {}) {
     docs = new Set(),
     bills = new Map(),
     journal = [];
+  const customers = new Map(),
+    contracts = new Map(),
+    invoices = new Map();
+  let receivable = 0,
+    held = 0,
+    revenue = 0;
+  const ar = "1200 Piutang usaha",
+    ret = "1210 Piutang retensi",
+    dp = "2200 Uang muka pelanggan";
   let approved = false,
     budget = 0,
     actual = 0,
@@ -74,6 +83,123 @@ export function ledger(events, { validateAppend = false } = {}) {
     text(doc);
     check(!docs.has(doc), "Nomor bukti sudah dipakai");
     docs.add(doc);
+    if (type === "customer") {
+      text(e.party);
+      text(e.contact);
+      customers.set(doc, { code: doc, party: e.party, contact: e.contact });
+      continue;
+    }
+    if (type === "contract") {
+      const customer = customers.get(e.customer);
+      check(approved && customer, "Sahkan RAB dan pilih pelanggan");
+      text(e.name);
+      check(money(e.amount) > 0);
+      contracts.set(doc, {
+        doc,
+        name: e.name,
+        customer: e.customer,
+        party: customer.party,
+        amount: e.amount,
+        billed: 0,
+        advance: 0,
+        received: 0,
+      });
+      continue;
+    }
+    if (["advance", "invoice", "receipt", "release"].includes(type)) {
+      const invoice = invoices.get(e.invoice);
+      const c = contracts.get(
+        ["receipt", "release"].includes(type) ? invoice?.contract : e.contract,
+      );
+      check(c, "Referensi kontrak atau tagihan tidak ditemukan");
+      const post = (debit, credit, amount) => {
+        if (amount)
+          journal.push({
+            doc,
+            id: c.doc,
+            party: c.party,
+            debit,
+            credit,
+            amount,
+          });
+      };
+      if (type === "release") {
+        check(invoice.held > 0, "Tidak ada retensi tertahan");
+        text(e.reason);
+        post(ar, ret, invoice.held);
+        receivable = money(receivable + invoice.held);
+        held -= invoice.held;
+        invoice.remaining += invoice.held;
+        invoice.held = 0;
+        invoice.release = doc;
+        continue;
+      }
+      const amount = money(e.amount);
+      check(amount > 0, "Nominal wajib positif");
+      if (type === "invoice") {
+        text(e.certificate);
+        check(
+          ![...invoices.values()].some(
+            (i) => i.contract === c.doc && i.certificate === e.certificate,
+          ),
+          "Bukti progres sudah ditagihkan",
+        );
+        check(amount <= c.amount - c.billed, "Termin melampaui sisa kontrak");
+        const applied = money(e.applied),
+          retention = money(e.retention);
+        check(
+          applied <= c.advance && retention <= amount - applied,
+          "Potongan atau retensi tidak valid",
+        );
+        check(
+          c.advance - applied <= c.amount - c.billed - amount,
+          "Perhitungkan sisa uang muka dalam termin",
+        );
+        const remaining = amount - applied - retention;
+        c.billed += amount;
+        c.advance -= applied;
+        revenue = money(revenue + amount);
+        held = money(held + retention);
+        receivable = money(receivable + remaining);
+        invoices.set(doc, {
+          doc,
+          contract: c.doc,
+          party: c.party,
+          certificate: e.certificate,
+          amount,
+          applied,
+          held: retention,
+          retention,
+          remaining,
+          paid: 0,
+        });
+        post(ar, "4100 Pendapatan termin", amount);
+        post(dp, ar, applied);
+        post(ret, ar, retention);
+        continue;
+      }
+      check(["Kas", "Bank"].includes(e.method), "Metode tidak valid");
+      const cash = e.method === "Kas" ? "1100 Kas" : "1110 Bank";
+      if (type === "advance") {
+        check(
+          amount <= c.amount - c.billed - c.advance,
+          "Uang muka melampaui nilai tersedia",
+        );
+        c.advance += amount;
+        post(cash, dp, amount);
+      } else {
+        check(
+          amount <= invoice.remaining,
+          "Pembayaran melebihi piutang jatuh tagih",
+        );
+        invoice.remaining -= amount;
+        invoice.paid += amount;
+        receivable -= amount;
+        post(cash, ar, amount);
+      }
+      c.received = money(c.received + amount);
+      continue;
+    }
     if (type === "warehouse") {
       text(e.name);
       check(!warehouses.has(doc), "Kode gudang sudah ada");
@@ -369,6 +495,12 @@ export function ledger(events, { validateAppend = false } = {}) {
   return {
     counts: [...counts.values()],
     issues: [...issues.values()],
+    customers: [...customers.values()],
+    contracts: [...contracts.values()],
+    invoices: [...invoices.values()],
+    receivable,
+    held,
+    revenue,
     warehouses: [...warehouses].map(([code, name]) => ({ code, name })),
     bins: [...bins.values()],
     movements,

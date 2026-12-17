@@ -282,3 +282,71 @@ test("partial project returns reverse original issue cost after price changes", 
   assert.throws(() => ledger([...events, { ...r, doc: "RT2", quantity: 1 }]));
   assert.equal(ledger([...events, { ...r, doc: "RT2" }]).actual, 0);
 });
+const signed = [
+  ...base,
+  { type: "customer", doc: "C1", party: "PT Contoh", contact: "Sales" },
+  {
+    type: "contract",
+    doc: "SPK",
+    customer: "C1",
+    name: "Rumah",
+    amount: 1000000,
+  },
+];
+const dp = {
+  type: "advance",
+  doc: "DP",
+  contract: "SPK",
+  method: "Bank",
+  amount: 200000,
+};
+const inv = {
+  type: "invoice",
+  doc: "INV",
+  contract: "SPK",
+  certificate: "BA1",
+  amount: 1000000,
+  applied: 200000,
+  retention: 50000,
+};
+const receipt = {
+  type: "receipt",
+  doc: "RC",
+  invoice: "INV",
+  method: "Bank",
+  amount: 750000,
+};
+const release = { type: "release", doc: "REL", invoice: "INV", reason: "BAST" };
+test("customer deposits and retention do not duplicate earned revenue", () => {
+  assert.equal(ledger([...signed, dp]).revenue, 0);
+  const events = [...signed, dp, inv, receipt];
+  const s = ledger(events);
+  assert.equal(s.receivable, 0);
+  assert.equal(s.held, 50000);
+  const final = ledger([
+    ...events,
+    release,
+    { ...receipt, doc: "RC2", amount: 50000 },
+  ]);
+  assert.equal(final.contracts[0].received, 1000000);
+  assert.equal(final.revenue, 1000000);
+  assert.equal(final.receivable + final.held, 0);
+  assert.equal(final.totals.balanceDebit, 1000000);
+  assert.equal(final.totals.balanceCredit, 1000000);
+});
+test("no overbilling, unapplied excess advance, early retention collection or duplicate release", () => {
+  for (const events of [
+    [{ ...inv, amount: 1000001 }],
+    [{ ...inv, applied: 0 }],
+    [inv, { ...receipt, amount: 750001 }],
+    [inv, release, { ...release, doc: "R2" }],
+    [inv, { ...receipt, invoice: "unknown" }],
+  ])
+    assert.throws(() => ledger([...signed, dp, ...events]));
+});
+test("partial progress and receipt tracked per invoice", () => {
+  const part = { ...inv, amount: 400000, applied: 100000 };
+  const events = [...signed, dp, part, { ...receipt, amount: 50000 }];
+  assert.equal(ledger(events).receivable, 200000);
+  assert.throws(() => ledger([...events, { ...part, doc: "INV2" }]), /progres/);
+});
