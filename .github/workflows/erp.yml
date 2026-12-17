@@ -19,6 +19,7 @@ jobs:
           node-version: 24
       - run: npm ci --prefix backend --ignore-scripts
       - run: node backend/integration.mjs
+      - run: bash scripts/bundle-edge.sh "$RUNNER_TEMP/erp-test"
       - run: node scripts/check-site.mjs
       - run: docker build -t forma-erp:test .
       - name: Test packaged server locally without production secrets
