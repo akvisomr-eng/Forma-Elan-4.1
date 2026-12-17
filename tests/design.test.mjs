@@ -59,3 +59,42 @@ test("AR estimate validates flat perpendicular corners", () => {
   assert.throws(() => floorEstimate([a, b, { ...c, y: 1 }]));
   assert.throws(() => floorEstimate([a, b, a]));
 });
+import { surveyBoq } from "../src/costs.mjs";
+test("BOQ from survey is atomic, server derived, unique and blocked after approval", () => {
+  const payload = {
+    surveyor: "A",
+    room: { roomName: "Salon", width: 3, length: 4, height: 2.8 },
+    brief: {},
+    design: { room, items: [], paint: "#123456", fabric: "#112233" },
+  };
+  const a = { type: "surveyDesign", doc: "D", payload },
+    b = {
+      type: "surveyPlan",
+      source: "D",
+      doc: "B",
+      rates: [
+        { price: 100000, factor: 1.1 },
+        { price: 10000, factor: 1 },
+      ],
+    };
+  assert.deepEqual(
+    surveyBoq(payload).map((l) => l.volume),
+    [12, 39.2],
+  );
+  const s = ledger([a, b]);
+  assert.equal(s.budget, 1712000);
+  assert.equal(s.journal.length, 0);
+  assert.throws(() => ledger([a, b, { ...b, doc: "B2" }]));
+  assert.throws(() => ledger([a, { ...b, rates: [] }]));
+  assert.throws(
+    () =>
+      ledger([
+        a,
+        b,
+        { type: "approve", doc: "A" },
+        { ...a, doc: "D2" },
+        { ...b, source: "D2", doc: "B2" },
+      ]),
+    /terkunci/,
+  );
+});

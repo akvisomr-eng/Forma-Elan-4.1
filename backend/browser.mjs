@@ -122,6 +122,8 @@ try {
       .first()
       .click();
     await studio.getByText("Revisi dimuat.", { exact: false }).waitFor();
+    await click("Hitung BOQ");
+    await p.getByText(/Lantai .*12 m²/).first().waitFor();
     const demo = await p.evaluate(() => localStorage.getItem("fe41-demo"));
     let created = false;
     const saved = [];

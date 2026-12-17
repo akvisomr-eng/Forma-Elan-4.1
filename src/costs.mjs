@@ -22,6 +22,9 @@ function qty(v) {
 function round(n, d) {
   return money(Number((n + d / 2n) / d));
 }
+export function planAmount({ volume, factor, price }) {
+  return round(qty(volume) * qty(factor) * BigInt(money(price)), 1000000n);
+}
 // Only enforce new purchasing caps on append: old documents remain replayable.
 export function ledger(events, { validateAppend = false } = {}) {
   const issues = new Map(),
@@ -91,6 +94,37 @@ export function ledger(events, { validateAppend = false } = {}) {
     actual = 0,
     inventory = 0,
     payable = 0;
+  const surveys = new Map(),
+    imported = new Set();
+  function addPlan(e) {
+    const { id, price } = e;
+    text(id);
+    check(!approved && !lines.has(id), "RAB terkunci atau kode komponen ganda");
+    for (const key of ["work", "name", "unit", "workUnit"]) text(e[key]);
+    check(
+      ["Material", "Upah", "Alat", "Subkontrak", "Lainnya"].includes(
+        e.category,
+      ),
+    );
+    const need = qty(e.volume) * qty(e.factor);
+    const amount = planAmount(e);
+    check(amount > 0);
+    budget = money(budget + amount);
+    lines.set(id, {
+      ...e,
+      need: Number(need) / 1e6,
+      amount,
+      limit: amount,
+      committed: 0,
+      reserved: 0,
+      extraQty: 0,
+      stock: 0,
+      value: 0,
+      recognized: 0,
+      actual: 0,
+      used: 0,
+    });
+  }
   for (const [index, raw] of events.entries()) {
     const enforce = validateAppend && index === events.length - 1;
     let e = raw;
@@ -170,6 +204,8 @@ export function ledger(events, { validateAppend = false } = {}) {
       continue;
     }
     if (type === "surveyDesign") {
+      check(e.payload?.room && e.payload?.design?.room);
+      surveys.set(doc, { ...e.payload, seq: index + 1 });
       const { design, room, brief, surveyor } = e.payload;
       text(room.roomName);
       text(surveyor);
@@ -180,6 +216,8 @@ export function ledger(events, { validateAppend = false } = {}) {
           design.items.length <= 30,
         "Format desain tidak valid",
       );
+      for (const field of [design.floor, design.finish])
+        if (field !== undefined) text(field);
       const { w, d, h } = design.room;
       check(
         [w, d, h].every((v) => Number.isFinite(v) && v >= 0.5 && v <= 100) &&
@@ -205,6 +243,29 @@ export function ledger(events, { validateAppend = false } = {}) {
           "Objek di luar ruang",
         );
       }
+      continue;
+    }
+    if (type === "surveyPlan") {
+      const p = surveys.get(e.source);
+      check(
+        p && !imported.has(e.source),
+        "Revisi tidak ditemukan atau sudah diimpor",
+      );
+      const items = surveyBoq(p);
+      check(Array.isArray(e.rates) && e.rates.length === items.length);
+      items.forEach((l, j) => {
+        const rate = e.rates[j];
+        check(rate && typeof rate === "object");
+        addPlan({
+          ...l,
+          type: "plan",
+          doc,
+          id: `S${p.seq}-${j + 1}`,
+          factor: rate.factor,
+          price: rate.price,
+        });
+      });
+      imported.add(e.source);
       continue;
     }
     if (type === "customer") {
@@ -633,34 +694,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     }
     text(id);
     if (type === "plan") {
-      check(
-        !approved && !lines.has(id),
-        "RAB terkunci atau kode komponen ganda",
-      );
-      for (const key of ["work", "name", "unit", "workUnit"]) text(e[key]);
-      check(
-        ["Material", "Upah", "Alat", "Subkontrak", "Lainnya"].includes(
-          e.category,
-        ),
-      );
-      const need = qty(e.volume) * qty(e.factor);
-      const amount = round(need * BigInt(money(price)), 1000000n);
-      check(amount > 0);
-      budget = money(budget + amount);
-      lines.set(id, {
-        ...e,
-        need: Number(need) / 1e6,
-        amount,
-        limit: amount,
-        committed: 0,
-        reserved: 0,
-        extraQty: 0,
-        stock: 0,
-        value: 0,
-        recognized: 0,
-        actual: 0,
-        used: 0,
-      });
+      addPlan(e);
       continue;
     }
     const l = lines.get(id);
@@ -1003,4 +1037,31 @@ export function parseBankCsv(source) {
       throw new RangeError(`Baris ${index + 2}: ${err.message}`);
     }
   });
+}
+
+export function surveyBoq({ design, room }) {
+  const { w, d, h } = design.room;
+  const lines = [];
+  function item(work, name, volume, unit) {
+    lines.push({
+      work: `${room.roomName} · ${work}`.slice(0, 150).trim(),
+      name: name.slice(0, 150).trim(),
+      volume: +volume.toFixed(3),
+      unit,
+      workUnit: unit,
+      category: "Material",
+    });
+  }
+  item("Lantai", `Lantai ${design.floor || ""}`, w * d, "m²");
+  item("Dinding", `Cat ${design.paint}`, 2 * (w + d) * h, "m²");
+  const counts = new Map();
+  for (const i of design.items) {
+    const size = (i.rotated ? [i.d, i.w, i.h] : [i.w, i.d, i.h])
+      .map((v) => Math.round(v * 1000))
+      .join("×");
+    const name = `${i.name} ${size} mm · ${design.fabric} ${design.finish || ""}`;
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  for (const [name, n] of counts) item("Furnitur", name, n, "unit");
+  return lines;
 }
