@@ -79,16 +79,20 @@ export function createView(host) {
       for (let x = -w / 2 + 0.32; x < w / 2; x += 0.32)
         box(root, x, 0.001, 0, 0.005, 0.002, d, "#998e7d");
     }
+    const baseColor = fabric,
+      baseFinish = finish;
     for (const i of items) {
+      fabric = i.color || baseColor;
+      finish = i.finish || baseFinish;
       const group = new T.Group();
       root.add(group);
-      group.position.set(i.x - w / 2, 0, i.z - d / 2);
+      group.position.set(i.x - w / 2, i.lift || 0, i.z - d / 2);
       if (i.rotated) group.rotation.y = Math.PI / 2;
       group.scale.set(i.rotated ? i.d : i.w, i.h, i.rotated ? i.w : i.d);
       const part = (...args) => box(group, ...args);
       if (["table", "seat"].includes(i.key)) {
         const top = i.key === "seat" ? 0.51 : 0.94;
-        part(0, top, 0, 1, 0.12, 1, wood);
+        part(0, top, 0, 1, 0.12, 1, i.color || wood);
         for (const x of [-0.42, 0.42])
           for (const z of [-0.4, 0.4])
             part(x, top / 2, z, 0.07, top, 0.08, "#413f36");

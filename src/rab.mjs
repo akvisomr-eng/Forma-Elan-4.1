@@ -707,6 +707,10 @@ function render() {
             "B mm",
             "Cek lembar",
           ];
+          if (parts.some((r) => r.length > 8)) {
+            headings.push("Spesifikasi");
+            for (const r of parts) if (r.length === 8) r.push("");
+          }
           const wrap = add(details, "div");
           wrap.style.overflowX = "auto";
           const grid = add(wrap, "table");

@@ -230,6 +230,16 @@ export function ledger(events, { validateAppend = false } = {}) {
         check(/^#[a-f0-9]{6}$/i.test(color));
       for (const i of design.items) {
         text(i.name);
+        for (const field of [i.note, i.material])
+          if (field !== undefined && field !== "") text(field);
+        if (i.color !== undefined)
+          check(typeof i.color === "string" && /^#[a-f0-9]{6}$/i.test(i.color));
+        if (i.finish !== undefined)
+          check(["Matte", "Glossy", "Satin"].includes(i.finish));
+        if (i.lift !== undefined)
+          check(
+            Number.isFinite(i.lift) && i.lift >= 0 && i.h + i.lift <= h + 1e-6,
+          );
         text(i.key);
         check(
           [i.x, i.z, i.w, i.d, i.h, i.scale].every(
@@ -1063,16 +1073,17 @@ export function surveyBoq({ design, room }, recipe = "unit") {
     materials.set(name, { volume: (previous?.volume ?? 0) + volume, unit });
   }
   for (const i of design.items) {
+    const spec = `${i.color || design.fabric} ${i.finish || design.finish || ""}${i.material ? " · " + i.material : ""}`;
     if (recipe === "cabinet-v1" && ["wardrobe", "counter"].includes(i.key)) {
       const [width, depth] = i.rotated ? [i.d, i.w] : [i.w, i.d];
       const height = i.h;
       const doors = Math.ceil(width / 0.6);
-      material("Panel bodi 18 mm", 2 * depth * (height + width));
-      material("Panel belakang 6 mm", width * height);
       material(
-        `Panel pintu 18 mm · ${design.fabric} ${design.finish || ""}`,
-        width * height,
+        "Panel bodi 18 mm" + (i.material ? " · " + i.material : ""),
+        2 * depth * (height + width),
       );
+      material("Panel belakang 6 mm", width * height);
+      material(`Panel pintu 18 mm · ${spec}`, width * height);
       material("Edging pintu", 2 * (width + doors * height), "m");
       material("Engsel", doors * (height > 1.5 ? 4 : 2), "buah");
       material("Handle", doors, "buah");
@@ -1082,7 +1093,7 @@ export function surveyBoq({ design, room }, recipe = "unit") {
     const size = (i.rotated ? [i.d, i.w, i.h] : [i.w, i.d, i.h])
       .map((v) => Math.round(v * 1000))
       .join("×");
-    const name = `${i.name} ${size} mm · ${design.fabric} ${design.finish || ""}`;
+    const name = `${i.name} ${size} mm · ${spec}`;
     counts.set(name, (counts.get(name) || 0) + 1);
   }
   for (const [name, { volume, unit }] of materials)
@@ -1117,6 +1128,14 @@ export function cabinetPanels({ items }) {
         a,
         b,
         status,
+        ...(i.material || i.color || i.finish
+          ? [
+              `Spesifikasi: ${[i.material, i.color, i.finish]
+                .filter(Boolean)
+                .join(" / ")
+                .replace(/[;"\r\n]/g, " ")}`,
+            ]
+          : []),
       ]);
     }
     panel("Sisi", 18, 2, d, h);
@@ -1136,8 +1155,8 @@ export function nestPanels(rows, kerf = 3, rotate = true) {
   const sheets = [],
     pending = [],
     pieces = [];
-  for (const [object, , part, t, count, w, h] of rows) {
-    const stock = `${part === "Pintu" ? "Pintu" : "Bodi"} ${t} mm`;
+  for (const [object, , part, t, count, w, h, , spec] of rows) {
+    const stock = `${part === "Pintu" ? "Pintu" : "Bodi"} ${t} mm${spec ? " · " + spec : ""}`;
     const piece = { object, part, w, h, stock };
     if (
       w <= 0 ||

@@ -22,7 +22,7 @@ const dimensions = () => ({
   h: +$("height").value,
 });
 const valid = () =>
-  room && JSON.stringify(room) === JSON.stringify(dimensions());
+  room && Object.entries(dimensions()).every(([key, v]) => room[key] === v);
 const data = () => ({
   room,
   items,
@@ -98,7 +98,7 @@ function refresh() {
   if (!valid()) return;
   if (mode === "model") view.build(data());
   const size = (i) =>
-    `${i.name} · ${[i.w, i.d, i.h].map((n) => n.toFixed(2)).join(" × ")} m · ${(100 * i.scale).toFixed(0)}%`;
+    `${i.name} · ${[i.rotated ? i.d : i.w, i.rotated ? i.w : i.d, i.h].map((n) => Math.round(n * 1000)).join(" × ")} mm · ${i.material || "Bahan belum dipilih"}`;
   $("itemInfo").textContent = selected
     ? size(selected)
     : "Pilih objek pada denah";
@@ -135,7 +135,7 @@ function show(modeId) {
     $(key).setAttribute("aria-pressed", key === mode ? "true" : "false");
   notify(
     mode === "plan"
-      ? "Ketuk template atau seret ke denah. Geser objek untuk memindahkan."
+      ? "Ketuk blok untuk mengedit ukuran dan bahan. Seret untuk memindahkan."
       : "Geser untuk memutar, cubit untuk memperbesar.",
   );
   draw();
@@ -155,7 +155,7 @@ $("generate").onclick = () => {
   show("plan");
   refresh();
   notify(
-    "Konsep dibuat. Persentase di bawah menunjukkan skala terhadap model awal. Periksa kelayakan ukuran.",
+    "Ketuk blok untuk mengedit ukuran dan bahan. Seret untuk memindahkan.",
   );
 };
 $("plan").onclick = () => show("plan");
@@ -220,7 +220,7 @@ canvas.onpointerdown = (e) => {
   );
   if (selected) {
     canvas.setPointerCapture(e.pointerId);
-    drag = [selected.x - x, selected.z - z];
+    drag = [selected.x - x, selected.z - z, e.clientX, e.clientY];
     $("itemInfo").textContent = selected.name;
   }
   draw();
@@ -228,8 +228,74 @@ canvas.onpointerdown = (e) => {
 canvas.onpointermove = (e) => {
   if (!drag || !selected) return;
   const [x, z] = point(e);
+  if (!drag.moved && Math.hypot(e.clientX - drag[2], e.clientY - drag[3]) < 6)
+    return;
+  drag.moved = true;
   place(selected, room, x + drag[0], z + drag[1], items);
   draw();
+};
+const editor = $("editor");
+function editObject() {
+  if (!selected || !valid()) return notify("Pilih blok pada denah dahulu.");
+  const i = selected;
+  $("objectTitle").textContent = "Detail objek · " + catalog[i.key]?.[0];
+  $("objectError").textContent = "";
+  const mm = (v) => Math.round(v * 1000);
+  const values = {
+    objName: i.name,
+    ow: mm(i.rotated ? i.d : i.w),
+    od: mm(i.rotated ? i.w : i.d),
+    oh: mm(i.h),
+    lift: mm(i.lift || 0),
+    mat: i.material || "",
+    tint: i.color || $("fabric").value,
+    sheen: i.finish || $("finish").value,
+    memo: i.note || "",
+  };
+  for (const [id, value] of Object.entries(values)) $(id).value = value;
+  editor.showModal();
+  $("objectForm").onsubmit = (e) => {
+    e.preventDefault();
+    const metres = (id, v) =>
+      +$(id).value === values[id] ? v : +$(id).value / 1000;
+    const next = {
+      ...i,
+      name: $("objName").value.trim(),
+      w: metres(i.rotated ? "od" : "ow", i.w),
+      d: metres(i.rotated ? "ow" : "od", i.d),
+      h: metres("oh", i.h),
+      lift: +$("lift").value / 1000,
+      material: $("mat").value,
+      note: $("memo").value.trim(),
+    };
+    if ($("tint").value !== values.tint) next.color = $("tint").value;
+    if ($("sheen").value !== values.sheen) next.finish = $("sheen").value;
+    const fail = (t) => ($("objectError").textContent = t);
+    if (!next.name) return fail("Isi nama objek.");
+    if (next.h + next.lift > room.h + 1e-7)
+      return fail("Tinggi dan elevasi melebihi plafon.");
+    if (
+      !place(
+        next,
+        room,
+        i.x,
+        i.z,
+        items.filter((o) => o !== i),
+      )
+    )
+      return fail(
+        "Ukuran melebihi ruang atau bertabrakan. Kecilkan ukuran atau geser objek dahulu.",
+      );
+    Object.assign(i, next);
+    editor.close();
+    refresh();
+    notify("Perubahan diterapkan. Ketuk blok untuk mengedit kembali.");
+  };
+}
+$("editSelected").onclick = editObject;
+$("dismiss").onclick = $("cancelEdit").onclick = () => editor.close();
+canvas.onpointerup = (e) => {
+  if (drag && !drag.moved && selected) editObject();
 };
 canvas.onlostpointercapture = () => {
   drag = null;
@@ -384,6 +450,7 @@ if (parent !== window && window.frameElement?.id === "studioFrame") {
       if (!m.ok) last = "";
     }
     if (m?.kind === "studio-load") {
+      editor.close();
       const p = m.payload;
       clearTimeout(timer);
       $("autoSync").checked = false;

@@ -105,6 +105,31 @@ try {
       await studio.locator("#" + key).fill(value);
     await studio.locator("#generate").click();
     assert.match(await studio.locator("#takeoff").textContent(), /12.00/);
+    const pos = await studio.locator("#drawing").evaluate((el) => {
+      const {
+        room,
+        items: [i],
+      } = el.ownerDocument.defaultView.designData();
+      const k = Math.min(
+        (el.clientWidth - 74) / room.w,
+        (el.clientHeight - 64) / room.d,
+      );
+      return {
+        x: el.clientWidth / 2 + (i.x - room.w / 2) * k,
+        y: el.clientHeight / 2 + (i.z - room.d / 2) * k,
+      };
+    });
+    await studio.locator("#drawing").click({ position: pos });
+    await studio.locator("#oh").fill("3000");
+    await studio.locator("#applyEdit").click();
+    await studio.getByText(/melebihi plafon/).waitFor();
+    await studio.locator("#oh").fill("1800");
+    await studio.locator("#mat").selectOption("MDF");
+    await studio.locator("#applyEdit").click();
+    assert.match(
+      await studio.locator("#itemInfo").innerText(),
+      /1800 mm · MDF/,
+    );
     await studio.locator("#model").click();
     if ((await studio.locator("#viewport canvas").count()) === 2)
       assert.equal(await studio.locator("#drawing").isHidden(), true);
@@ -123,12 +148,24 @@ try {
       .click();
     await studio.getByText("Revisi dimuat.", { exact: false }).waitFor();
     await click("Hitung BOQ");
-    await p.getByText(/Lantai .*12 m²/).first().waitFor();
+    await p
+      .getByText(/Lantai .*12 m²/)
+      .first()
+      .waitFor();
     await click("Urai lemari & kitchen set menjadi bahan");
-    await p.getByText(/Panel bodi 18 mm/).first().waitFor();
-    await p.getByText(/Daftar panel bruto/).first().click();
+    await p
+      .getByText(/Panel bodi 18 mm/)
+      .first()
+      .waitFor();
+    await p
+      .getByText(/Daftar panel bruto/)
+      .first()
+      .click();
     await p.getByText("Simulasi susunan lembar").first().click();
-    await p.getByText(/panel belum tertata/).first().waitFor();
+    await p
+      .getByText(/panel belum tertata/)
+      .first()
+      .waitFor();
     const download = p.waitForEvent("download");
     await click("Unduh CSV panel");
     assert.match((await download).suggestedFilename(), /^panel-bruto-revisi-/);
