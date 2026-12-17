@@ -197,3 +197,16 @@ test("vertical stacking allows touching faces but rejects penetration and ceilin
   for (const lift of [0.899, 2])
     assert.equal(place({ ...copy, lift }, room, 1.5, 1, [base]), false);
 });
+import { snapMove } from "../studio/layout.mjs";
+test("snap against room or furniture only within threshold and shared elevation", () => {
+  const i = { w: 1, d: 1, h: 1 },
+    other = { ...i, x: 2, z: 2 };
+  snapMove(i, room, 0.54, 0.53, []);
+  assert.deepEqual([i.x, i.z], [0.5, 0.5]);
+  snapMove(i, room, 0.96, 2, [other]);
+  assert.equal(i.x, 1);
+  snapMove(i, room, 0.94, 2, [other]);
+  assert.equal(i.x, 0.94);
+  snapMove(i, room, 0.96, 2, [{ ...other, lift: 1 }]);
+  assert.equal(i.x, 0.96);
+});

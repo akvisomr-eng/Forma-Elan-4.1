@@ -124,6 +124,12 @@ try {
     await studio.locator("#applyEdit").click();
     await studio.getByText(/melebihi plafon/).waitFor();
     await studio.locator("#oh").fill("1800");
+    const offset = studio.locator("#offsetX");
+    const old = await offset.inputValue();
+    await offset.fill("4000");
+    await studio.locator("#applyEdit").click();
+    await studio.getByText(/Posisi melewati dinding/).waitFor();
+    await offset.fill(old);
     await studio.locator("#mat").selectOption("MDF");
     await studio.locator("#applyEdit").click();
     assert.match(

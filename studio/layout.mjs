@@ -98,3 +98,33 @@ export function floorEstimate([a, b, c]) {
     throw Error("Ulangi tiga titik di lantai datar dengan sudut siku-siku.");
   return { w: w.toFixed(2), d: d.toFixed(2) };
 }
+
+// Snap only to faces with overlapping spans, within 50 mm of the pointer target.
+export function snapMove(i, room, x, z, items) {
+  const xs = [i.w / 2, room.w - i.w / 2],
+    zs = [i.d / 2, room.d - i.d / 2];
+  for (const o of items) {
+    if (
+      o === i ||
+      (o.lift || 0) + o.h <= (i.lift || 0) ||
+      (i.lift || 0) + i.h <= (o.lift || 0)
+    )
+      continue;
+    const dx = (o.w + i.w) / 2,
+      dz = (o.d + i.d) / 2;
+    if (Math.abs(z - o.z) < dz) xs.push(o.x - dx, o.x + dx);
+    if (Math.abs(x - o.x) < dx) zs.push(o.z - dz, o.z + dz);
+  }
+  const nearest = (v, targets) =>
+    targets.reduce(
+      (best, t) =>
+        Math.abs(t - v) <= 0.05 &&
+        (best === null || Math.abs(t - v) < Math.abs(best - v))
+          ? t
+          : best,
+      null,
+    ) ?? v;
+  const a = nearest(x, xs),
+    b = nearest(z, zs);
+  return place(i, room, a, b, items) || place(i, room, x, z, items);
+}
