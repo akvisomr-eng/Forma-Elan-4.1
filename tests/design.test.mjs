@@ -234,3 +234,17 @@ test("cabinet preset is assembled from ten editable non-overlapping parts", () =
   assert.equal(sampleCabinet(room, parts), null);
   assert.equal(sampleCabinet({ ...room, w: 0.5 }, []), null);
 });
+import { attach, validMounts } from "../studio/mounts.mjs";
+test("door hardware stays anchored, rejects overlap and counts in BOQ", () => {
+  const door = fit("door", room),
+    point = { x: 0, y: 0.5, z: 0.5 };
+  assert.equal(attach(door, "handle", point), "");
+  assert.ok(attach(door, "knob", point));
+  assert.equal(validMounts({ ...door, w: 0.12 }), false);
+  assert.ok(validMounts({ ...door, rotated: true, w: door.d, d: door.w }));
+  const lines = surveyBoq({
+    room: { roomName: "Dapur" },
+    design: { room, paint: "#abcdef", fabric: "#abcabc", items: [door] },
+  });
+  assert.equal(lines.find((l) => l.name === "Handle horizontal").volume, 1);
+});

@@ -101,6 +101,20 @@ export function createView(host, events) {
       if (i.rotated) group.rotation.y = Math.PI / 2;
       group.scale.set(i.rotated ? i.d : i.w, i.h, i.rotated ? i.w : i.d);
       const part = (...args) => box(group, ...args);
+      for (const a of i.mounts || []) {
+        const [w, d, h] = library[a.key].size;
+        const depth = d / 1000 / group.scale.z;
+        part(
+          a.u,
+          a.v,
+          a.side * (0.5 + depth / 2),
+          w / 1000 / group.scale.x,
+          h / 1000 / group.scale.y,
+          depth,
+          "#34383c",
+        );
+        group.children.at(-1).userData.mount = a;
+      }
       const shape = library[i.key]?.shape;
       if (shape === "panel" || shape === "pouf")
         part(0, 0.5, 0, 1, 1, 1, i.color || (shape === "pouf" ? fabric : wood));

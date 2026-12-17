@@ -230,6 +230,22 @@ export function ledger(events, { validateAppend = false } = {}) {
         check(/^#[a-f0-9]{6}$/i.test(color));
       for (const i of design.items) {
         text(i.name);
+        if (i.mounts !== undefined)
+          check(
+            Array.isArray(i.mounts) &&
+              i.mounts.length <= 12 &&
+              i.mounts.every(
+                (a) =>
+                  a &&
+                  ["handle", "pull", "knob", "hinge"].includes(a.key) &&
+                  Number.isFinite(a.u) &&
+                  Math.abs(a.u) <= 0.5 &&
+                  Number.isFinite(a.v) &&
+                  a.v >= 0 &&
+                  a.v <= 1 &&
+                  [1, -1].includes(a.side),
+              ),
+          );
         for (const field of [i.note, i.material])
           if (field !== undefined && field !== "") text(field);
         if (i.color !== undefined)
@@ -1073,6 +1089,17 @@ export function surveyBoq({ design, room }, recipe = "unit") {
     materials.set(name, { volume: (previous?.volume ?? 0) + volume, unit });
   }
   for (const i of design.items) {
+    for (const a of i.mounts || [])
+      material(
+        {
+          handle: "Handle horizontal",
+          pull: "Handle vertikal",
+          knob: "Kenop",
+          hinge: "Engsel",
+        }[a.key],
+        1,
+        "buah",
+      );
     const spec = `${i.color || design.fabric} ${i.finish || design.finish || ""}${i.material ? " · " + i.material : ""}`;
     if (recipe === "cabinet-v1" && ["wardrobe", "counter"].includes(i.key)) {
       const [width, depth] = i.rotated ? [i.d, i.w] : [i.w, i.d];
