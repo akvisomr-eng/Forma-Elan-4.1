@@ -1,5 +1,5 @@
 // supabase/functions/forma-erp/index.ts
-import postgres from "npm:postgres@3.4.7";
+
 
 // src/costs.mjs
 function check(ok, message = "Data tidak valid") {
@@ -960,6 +960,7 @@ var headers = {
   "Cache-Control": "no-store"
 };
 var json = (body, status = 200) => Response.json(body, { headers, status });
+export function start(postgres){
 var db = postgres(Deno.env.get("SUPABASE_DB_URL"), {
   prepare: false,
   max: 1,
@@ -1013,3 +1014,5 @@ Deno.serve(async (req) => {
     return json({ error: "Permintaan tidak dapat diproses" }, 500);
   }
 });
+
+}
