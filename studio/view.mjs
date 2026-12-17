@@ -1,3 +1,4 @@
+import { library } from "./library.mjs";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const floors = {
@@ -90,14 +91,50 @@ export function createView(host) {
       if (i.rotated) group.rotation.y = Math.PI / 2;
       group.scale.set(i.rotated ? i.d : i.w, i.h, i.rotated ? i.w : i.d);
       const part = (...args) => box(group, ...args);
-      if (["table", "seat"].includes(i.key)) {
-        const top = i.key === "seat" ? 0.51 : 0.94;
+      const shape = library[i.key]?.shape;
+      if (shape === "panel" || shape === "pouf")
+        part(0, 0.5, 0, 1, 1, 1, i.color || (shape === "pouf" ? fabric : wood));
+      else if (shape === "shelf" || shape === "tray") {
+        for (const x of [-0.48, 0.48]) part(x, 0.5, 0, 0.04, 1, 1, wood);
+        for (const y of shape === "tray"
+          ? [0.04]
+          : [0.02, 0.26, 0.5, 0.74, 0.98])
+          part(0, y, 0, 0.92, 0.04, 1, fabric);
+        if (shape === "tray")
+          for (const z of [-0.47, 0.47]) part(0, 0.5, z, 0.92, 1, 0.06, fabric);
+      } else if (["single", "double", "drawer"].includes(shape)) {
+        part(0, 0.5, -0.04, 1, 1, 0.92, wood);
+        const n = shape === "double" ? 2 : shape === "drawer" ? 3 : 1;
+        for (let j = 0; j < n; j++) {
+          const vertical = shape === "drawer",
+            v = (j + 0.5) / n - 0.5;
+          part(
+            vertical ? 0 : v,
+            vertical ? v + 0.5 : 0.5,
+            0.45,
+            vertical ? 0.97 : 0.97 / n,
+            vertical ? 0.94 / n : 0.96,
+            0.06,
+            fabric,
+          );
+          part(
+            vertical ? 0 : v,
+            vertical ? v + 0.5 : 0.5,
+            0.49,
+            0.12,
+            0.025,
+            0.02,
+            "#403b37",
+          );
+        }
+      } else if (["table", "seat"].includes(shape)) {
+        const top = shape === "seat" ? 0.51 : 0.94;
         part(0, top, 0, 1, 0.12, 1, i.color || wood);
         for (const x of [-0.42, 0.42])
           for (const z of [-0.4, 0.4])
             part(x, top / 2, z, 0.07, top, 0.08, "#413f36");
-        if (i.key === "seat") part(0, 0.75, -0.45, 1, 0.5, 0.1, fabric);
-      } else if (i.key === "bed" || i.key === "sofa") {
+        if (shape === "seat") part(0, 0.75, -0.45, 1, 0.5, 0.1, fabric);
+      } else if (shape === "bed" || shape === "sofa") {
         part(0, 0.2, 0, 1, 0.4, 1, wood);
         part(0, 0.68, -0.44, 1, 0.64, 0.12, fabric);
         for (const x of [-0.235, 0.235]) {
@@ -108,11 +145,11 @@ export function createView(host) {
             0.46,
             0.23,
             0.86,
-            i.key === "bed" ? white : fabric,
+            shape === "bed" ? white : fabric,
           );
           part(x, 0.72, -0.25, 0.39, 0.18, 0.22, white);
         }
-        if (i.key === "sofa")
+        if (shape === "sofa")
           for (const x of [-0.46, 0.46]) part(x, 0.4, 0, 0.08, 0.8, 1, fabric);
       } else {
         part(0, 0.47, 0, 1, 0.94, 0.96, wood);
@@ -121,7 +158,7 @@ export function createView(host) {
           part(x, 0.5, 0.49, 0.318, 0.86, 0.02, fabric);
           part(x, 0.69, 0.51, 0.1, 0.035, 0.02, "#493b32");
         }
-        if (i.key === "sink") part(0, 0.999, 0, 0.65, 0.002, 0.65, "#868f91");
+        if (shape === "sink") part(0, 0.999, 0, 0.65, 0.002, 0.65, "#868f91");
       }
     }
     const span = Math.max(w, d, h);

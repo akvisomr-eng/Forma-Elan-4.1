@@ -1,14 +1,11 @@
 // Geometry in metres, origin at back left. Box coordinates are centre offsets.
-export const catalog = {
-  sofa: ["Sofa", 2.3, 0.9, 0.88],
-  bed: ["Tempat tidur", 1.8, 2.1, 1],
-  table: ["Meja", 1.4, 0.72, 0.75],
-  wardrobe: ["Lemari", 2, 0.6, 2.4],
-  counter: ["Kitchen set", 3, 0.65, 0.9],
-  rack: ["Rak TV", 2.2, 0.45, 0.55],
-  seat: ["Kursi", 0.55, 0.55, 0.9],
-  sink: ["Vanitas", 1.2, 0.55, 0.85],
-};
+import { library } from "./library.mjs";
+export const catalog = Object.fromEntries(
+  Object.entries(library).map(([key, m]) => [
+    key,
+    [m.name, ...m.size.map((n) => n / 1000)],
+  ]),
+);
 export function fit(key, room, zone = [0, 0, room.w, room.d], rotated = false) {
   const [name, w, d, h] = catalog[key],
     [x, z, W, D] = zone;
@@ -57,13 +54,16 @@ export function generate(room, type, brief) {
     "Ruang kerja": ["table", "seat", "wardrobe"],
     "Ruang usaha": ["counter", "rack", "seat"],
   };
-  const requested = Object.keys(catalog).filter((k) =>
-    brief.toLowerCase().includes(catalog[k][0].toLowerCase()),
+  const requested = Object.keys(catalog).filter(
+    (k) =>
+      !library[k].kit &&
+      brief.toLowerCase().includes(catalog[k][0].toLowerCase()),
   );
   const keys = [
     ...new Set([...requested, ...(choices[type] || ["table", "seat"])]),
   ];
   const { w, d } = room;
+  keys.length = Math.min(keys.length, 30);
   const zones =
     keys.length <= 3
       ? [
@@ -127,4 +127,34 @@ export function snapMove(i, room, x, z, items) {
   const a = nearest(x, xs),
     b = nearest(z, zs);
   return place(i, room, a, b, items) || place(i, room, x, z, items);
+}
+// Offsets from the back left of a 600 mm carcass, including an external back and front.
+export function sampleCabinet(room, others) {
+  const parts = [];
+  for (const [key, x, z, y] of [
+    ["leftPanel", 0, 6, 0],
+    ["rightPanel", 582, 6, 0],
+    ["bottom", 18, 6, 0],
+    ["top", 18, 6, 702],
+    ["back", 0, 0, 0],
+    ["shelf", 18, 26, 351],
+    ["halfDoor", 2, 586, 2],
+    ["halfDoor", 301, 586, 2],
+    ["pull", 259, 604, 280],
+    ["pull", 326, 604, 280],
+  ]) {
+    const i = fit(key, room);
+    i.lift = y / 1000;
+    const cx = (room.w - 0.6) / 2 + x / 1000 + i.w / 2,
+      cz = (room.d - 0.636) / 2 + z / 1000 + i.d / 2;
+    if (
+      i.scale < 1 ||
+      !place(i, room, cx, cz, [...others, ...parts]) ||
+      Math.abs(i.x - cx) > 1e-6 ||
+      Math.abs(i.z - cz) > 1e-6
+    )
+      return null;
+    parts.push(i);
+  }
+  return parts;
 }
