@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-bash scripts/build-pages.sh
+ENABLE_CLOUD=1 bash scripts/build-pages.sh
 root=$(mktemp -d)
 ln -s "$PWD/_site" "$root/Forma-Elan-4.1"
 python3 -m http.server 8764 --bind 127.0.0.1 --directory "$root" &

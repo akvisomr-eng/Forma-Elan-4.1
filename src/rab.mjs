@@ -14,10 +14,97 @@ let rows = live ? [] : JSON.parse(localStorage.getItem("fe41-demo") || "[]"),
   token = "",
   url = "";
 const error = (e) => ($("output").textContent = e.message);
+const cloud = document.documentElement.dataset.cloud === "true";
+const authBase = "https://rmrjeigtempmjrxlimxi.supabase.co";
+const edge = authBase + "/functions/v1/forma-erp";
+const publishable = "sb_publishable_dQ0lIL1f4mpP7glYP0X8SA_zhykNRfb";
+const authHeaders = () => ({
+  Authorization: `Bearer ${token}`,
+  ...(cloud ? { apikey: publishable } : {}),
+});
+let projectName = "";
+async function projects(input) {
+  const response = await fetch(edge + "?view=projects", {
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    method: input ? "POST" : "GET",
+    body: input ? JSON.stringify(input) : undefined,
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || "Gagal memuat proyek");
+  const panel = $("#actions");
+  panel.replaceChildren();
+  $("details").hidden = true;
+  $("output").textContent = "";
+  $("#mode").textContent = "Akun terverifikasi";
+  $("h1").textContent = "Ruang kerja";
+  const exit = add(panel, "button", "Keluar");
+  exit.onclick = logout;
+  if (!data.projects.length) {
+    add(
+      panel,
+      "p",
+      "Belum ada proyek aktif. Buat organisasi baru hanya jika Anda pemilik. Untuk bergabung ke perusahaan yang sudah ada, hubungi pengelola.",
+    );
+    const f = add(panel, "form");
+    f.method = "post";
+    for (const [name, label] of [
+      ["company", "Perusahaan"],
+      ["name", "Proyek pertama"],
+    ]) {
+      const field = add(add(f, "label", label), "input");
+      field.name = name;
+      field.required = true;
+      field.maxLength = 120;
+    }
+    const b = add(f, "button", "Buat ruang kerja");
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      b.disabled = true;
+      try {
+        await projects(Object.fromEntries(new FormData(f)));
+      } catch (err) {
+        error(err);
+        b.disabled = false;
+      }
+    };
+    return;
+  }
+  const select = add(add(panel, "label", "Pilih proyek"), "select");
+  for (const p of data.projects)
+    add(select, "option", `${p.company} · ${p.code} · ${p.name}`).value = p.id;
+  const b = add(panel, "button", "Buka proyek");
+  b.onclick = async () => {
+    b.disabled = true;
+    select.disabled = true;
+    try {
+      url = edge + "?project=" + encodeURIComponent(select.value);
+      projectName = select.selectedOptions[0].textContent;
+      rows = await api();
+      render();
+    } catch (err) {
+      error(err);
+      b.disabled = false;
+      select.disabled = false;
+    }
+  };
+}
+async function logout() {
+  try {
+    if (cloud && token)
+      await fetch(authBase + "/auth/v1/logout?scope=local", {
+        method: "POST",
+        headers: authHeaders(),
+        signal: AbortSignal.timeout(3000),
+      });
+  } finally {
+    location.reload();
+  }
+}
+
 async function api(event) {
   const res = await fetch(url, {
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...authHeaders(),
       "Content-Type": "application/json",
     },
     method: event ? "POST" : "GET",
@@ -35,7 +122,9 @@ $("#login").onsubmit = async (e) => {
   e.target.reset();
   e.target.querySelector("button").disabled = true;
   try {
-    const config = await (await fetch("./auth-config")).json();
+    const config = cloud
+      ? { url: authBase, key: publishable }
+      : await (await fetch("./auth-config")).json();
     const res = await fetch(config.url + "/auth/v1/token?grant_type=password", {
       method: "POST",
       headers: { apikey: config.key, "Content-Type": "application/json" },
@@ -43,6 +132,7 @@ $("#login").onsubmit = async (e) => {
     });
     if (!res.ok) throw Error();
     token = (await res.json()).access_token;
+    if (cloud) return await projects();
     url = "./v1/costs?project=" + encodeURIComponent(project);
     rows = await api();
     $("details").hidden = true;
@@ -267,11 +357,23 @@ function render() {
   } = state;
   for (const s of ["#stats", "nav", "section", "#actions", "output"])
     $(s).replaceChildren();
+  if (cloud) $("#mode").textContent = projectName + " · Revisi " + rows.length;
   if (!token) $("#mode").textContent = "Simulasi lokal · tersimpan di browser";
   else if (!$("#logout")) {
     const b = add($("header"), "button", "Keluar");
     b.id = "logout";
-    b.onclick = () => location.reload();
+    b.onclick = logout;
+    if (cloud) {
+      const reload = add($("header"), "button", "Muat ulang");
+      reload.onclick = async () => {
+        try {
+          rows = await api();
+          render();
+        } catch (err) {
+          error(err);
+        }
+      };
+    }
   }
   for (const [label, n] of tab === 21
     ? [
@@ -695,7 +797,7 @@ function render() {
     if (!token) show([{ code: "Lokal", name: "Simulasi", ...k }]);
     else
       fetch(url + "&view=portfolio", {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: authHeaders(),
       })
         .then(async (r) => {
           const data = await r.json();
@@ -1296,6 +1398,11 @@ function render() {
         price,
       ]);
   }
+}
+if (cloud) {
+  $("#login [name=project]").parentElement.remove();
+  $("h1").textContent = "Masuk ERP perusahaan";
+  $("summary").textContent = "Email dan kata sandi";
 }
 if (live) {
   $("details").open = true;
