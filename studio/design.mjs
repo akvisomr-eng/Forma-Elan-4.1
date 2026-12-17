@@ -1,4 +1,11 @@
-import { floorEstimate, catalog, fit, place, generate } from "./layout.mjs";
+import {
+  snapMove,
+  floorEstimate,
+  catalog,
+  fit,
+  place,
+  generate,
+} from "./layout.mjs";
 import { createView } from "./view.mjs";
 const $ = (id) => document.getElementById(id),
   canvas = $("drawing"),
@@ -311,7 +318,13 @@ canvas.onpointermove = (e) => {
   if (!drag.moved && Math.hypot(e.clientX - drag[2], e.clientY - drag[3]) < 6)
     return;
   drag.moved = true;
-  place(selected, room, x + drag[0], z + drag[1], items);
+  ($("snapMove").checked ? snapMove : place)(
+    selected,
+    room,
+    x + drag[0],
+    z + drag[1],
+    items,
+  );
   draw();
 };
 const editor = $("editor");
@@ -323,6 +336,8 @@ function editObject() {
   const mm = (v) => Math.round(v * 1000);
   const values = {
     objName: i.name,
+    offsetX: Math.max(0, mm(i.x - i.w / 2)),
+    offsetZ: Math.max(0, mm(i.z - i.d / 2)),
     ow: mm(i.rotated ? i.d : i.w),
     od: mm(i.rotated ? i.w : i.d),
     oh: mm(i.h),
@@ -354,12 +369,16 @@ function editObject() {
     if (!next.name) return fail("Isi nama objek.");
     if (next.h + next.lift > room.h + 1e-7)
       return fail("Tinggi dan elevasi melebihi plafon.");
+    const leftGap = metres("offsetX", i.x - i.w / 2),
+      backGap = metres("offsetZ", i.z - i.d / 2);
+    if (leftGap + next.w > room.w + 1e-7 || backGap + next.d > room.d + 1e-7)
+      return fail("Posisi melewati dinding. Kurangi jarak X atau Z.");
     if (
       !place(
         next,
         room,
-        i.x,
-        i.z,
+        leftGap + next.w / 2,
+        backGap + next.d / 2,
         items.filter((o) => o !== i),
       )
     )

@@ -48,6 +48,7 @@
 <p class="sub">Konsep ruang persegi panjang. Masukkan panjang, lebar, tinggi dan kebutuhan di formulir. Pintu, jendela dan ruang gerak perlu diperiksa manual.</p>
 <div class="tools"><button id="generate" type="button">Buat desain otomatis</button><button id="plan" type="button">Denah 2D</button><button id="model" type="button">Model 3D</button><button id="ar" type="button">AR</button><button id="vr" type="button">VR</button></div>
 <div id="viewport"><canvas id="drawing"></canvas></div>
+<label><input type="checkbox" id="snapMove" checked style="width:auto"> Rapatan otomatis saat digeser (50 mm)</label>
 <p id="feedback" role="status"></p><div id="library" class="tools"></div>
 <div class="tools"><button type="button" id="editSelected">Edit objek</button><button type="button" id="turn">Putar 90°</button><button type="button" id="remove">Hapus objek</button><button type="button" id="snapshot">Unduh PNG</button></div>
 <div class="tools"><button type="button" id="duplicate">Duplikat</button><button type="button" id="stack">Salin ke atas</button><button type="button" id="undoObj" disabled>↶ Undo</button><button type="button" id="redoObj" disabled>↷ Redo</button></div>
@@ -72,6 +73,8 @@
 <small>Ukuran asli objek dalam mm, sebelum rotasi.</small>
 <div class="dims two"><label>Elevasi lantai (mm)<input id="lift" type="number" min="0" required></label><label>Bahan utama<select id="mat"><option value="">Belum ditentukan</option><option>Multipleks</option><option>MDF</option><option>Blockboard</option><option>Kayu solid</option><option>Particle board</option><option>Logam</option><option>Kain</option><option>Kulit</option></select></label>
 <label>Warna utama<input type="color" id="tint"></label><label>Finishing<select id="sheen"><option>Matte</option><option>Satin</option><option>Glossy</option></select></label></div>
+<div class="dims two"><label>X · dari kiri (mm)<input id="offsetX" type="number" required min="0"></label><label>Z · dari belakang (mm)<input id="offsetZ" type="number" required min="0"></label></div>
+<small>Jarak tepi objek dari dinding kiri dan atas denah. Isi 0 untuk menempel.</small>
 <label>Catatan produksi<input id="memo" maxlength="150" placeholder="Mis. HPL kode 102, engsel soft close"></label>
 <p role="alert" id="objectError"></p>
 <div class="tools"><button type="button" id="cancelEdit">Batal</button><button type="submit" id="applyEdit">Simpan perubahan</button></div>
