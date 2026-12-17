@@ -1384,3 +1384,44 @@ export function matchingQuotes(quotes, line) {
     .filter((q) => q.active && q.name === line.name && q.unit === line.unit)
     .sort((a, b) => a.price - b.price);
 }
+
+// Physical stock is allocated to RAB lines, not pooled by supplier SKU.
+// PR/PO quantities are thousandths; RAB volume × coefficient is millionths.
+export function materialNeeds({ lines, requests, orders, bins, counts }) {
+  const pending = new Map(),
+    incoming = new Map();
+  for (const r of requests)
+    if (!r.po) pending.set(r.id, (pending.get(r.id) || 0) + r.ordered);
+  for (const o of orders)
+    incoming.set(o.id, (incoming.get(o.id) || 0) + o.ordered - o.received);
+  return lines
+    .filter((l) => l.category === "Material")
+    .map((l) => {
+      const pr = pending.get(l.id) || 0,
+        po = incoming.get(l.id) || 0;
+      const total = qty(l.volume) * qty(l.factor) + BigInt(l.extraQty) * 1000n;
+      const balance =
+        total -
+        (BigInt(l.used) + BigInt(l.stock) + BigInt(pr) + BigInt(po)) * 1000n;
+      const deficit = balance > 0n ? balance : 0n;
+      const cap = total / 1000n - BigInt(l.reserved);
+      const allowed = cap > 0n ? cap : 0n;
+      const need = deficit / 1000n;
+      const unsettled = counts.some((c) => c.id === l.id && !c.decision);
+      const suggest = unsettled
+        ? 0n
+        : [need, allowed, 100000000000n].reduce((a, b) => (a < b ? a : b));
+      return {
+        line: l,
+        total: Number(total) / 1e6,
+        pr: pr / 1000,
+        po: po / 1000,
+        shortage: Number(deficit) / 1e6,
+        suggest: Number(suggest) / 1000,
+        unsettled,
+        overCap: need > allowed,
+        fraction: deficit % 1000n !== 0n,
+        locations: bins.filter((b) => b.id === l.id && b.balance > 0),
+      };
+    });
+}

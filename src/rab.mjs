@@ -1,4 +1,5 @@
 import {
+  materialNeeds,
   matchingQuotes,
   nestPanels,
   cabinetPanels,
@@ -1805,7 +1806,80 @@ function render() {
       );
       return;
     }
-    form("requisition", "Permintaan pembelian (PR)", [
+    const needs = materialNeeds(state);
+    const planBox = add($("#actions"), "div");
+    planBox.style.cssText = "min-width:0;max-width:100%;grid-column:1/-1";
+    add(planBox, "h3", "Kebutuhan bersih material");
+    add(
+      planBox,
+      "p",
+      "Per komponen RAB, seluruh gudang proyek. Kekurangan = kebutuhan termasuk tambahan − terpakai − stok − PR tanpa PO − sisa PO. Stok antaralokasi tidak digabung meski SKU sama.",
+    );
+    const wrap = add(planBox, "div");
+    wrap.style.overflowX = "auto";
+    const grid = add(wrap, "table");
+    const head = add(grid, "tr");
+    for (const h of [
+      "Komponen / SKU",
+      "Satuan",
+      "Kebutuhan",
+      "Terpakai",
+      "Stok per gudang",
+      "PR terbuka",
+      "PO tersisa",
+      "Kekurangan",
+      "Rekomendasi",
+    ])
+      add(head, "th", h);
+    const amountText = (n) =>
+      n.toLocaleString("id-ID", { maximumFractionDigits: 6 });
+    for (const n of needs) {
+      const l = n.line,
+        tr = add(grid, "tr");
+      for (const value of [
+        `${l.id} · ${l.name}${l.priceSource ? " · " + l.priceSource.sku : ""}`,
+        l.unit,
+        amountText(n.total),
+        amountText(l.used / 1000),
+        n.locations
+          .map((b) => `${b.location}: ${amountText(b.balance / 1000)}`)
+          .join(" · ") || "0",
+        amountText(n.pr),
+        amountText(n.po),
+        amountText(n.shortage),
+      ])
+        add(tr, "td", value);
+      const action = add(tr, "td");
+      if (n.unsettled) add(action, "small", "Tunggu keputusan opname");
+      else if (!n.shortage) add(action, "small", "Tercakup");
+      else {
+        if (n.suggest) {
+          const button = add(
+            action,
+            "button",
+            `Isi PR ${amountText(n.suggest)} ${l.unit}`,
+          );
+          button.type = "button";
+          button.onclick = () => {
+            const fields = prForm.elements;
+            fields.namedItem("id").value = l.id;
+            fields.namedItem("quantity").value = n.suggest;
+            fields.namedItem("doc").focus();
+            prForm.scrollIntoView({ block: "center" });
+          };
+        }
+        if (n.overCap)
+          add(action, "p", "Sisa melebihi batas PR. Tinjau tambahan volume.");
+        if (n.fraction)
+          add(action, "p", "Sisa di bawah presisi PR 0,001. Tinjau volume.");
+      }
+    }
+    add(
+      planBox,
+      "small",
+      "Isi PR hanya menyiapkan formulir. Periksa satuan, kemasan dan plafon sebelum mencatat.",
+    );
+    const prForm = form("requisition", "Permintaan pembelian (PR)", [
       ["id", "Kode material", mat],
       qty,
     ]);

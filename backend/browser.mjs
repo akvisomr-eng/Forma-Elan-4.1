@@ -279,6 +279,20 @@ try {
       await price.fill("50000");
     await draft.getByRole("button", { name: "Simpan harga draf RAB" }).click();
     await estimate.getByText("Komponen tersimpan di Anggaran.").waitFor();
+    const approval = estimate
+      .locator("form")
+      .filter({ hasText: "Persetujuan permanen" });
+    await approval.locator("input[name=doc]").fill("OK1");
+    await approval.locator("button").click();
+    for (const name of ["Logistik", "Pengadaan", "Isi PR 12 m²"])
+      await estimate.getByRole("button", { name, exact: true }).click();
+    const request = estimate
+      .locator("form")
+      .filter({ hasText: "Permintaan pembelian" });
+    assert.equal(await request.locator("[name=quantity]").inputValue(), "12");
+    await request.locator("[name=doc]").fill("PR-1");
+    await request.locator("button").click();
+    await estimate.getByText("Tercakup", { exact: true }).first().waitFor();
     await estimate.close();
     const demo = await p.evaluate(() => localStorage.getItem("fe41-demo"));
     let created = false;
