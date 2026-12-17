@@ -305,3 +305,77 @@ test("final design creates a single unpriced RAB draft and carries thickness thr
     ),
   );
 });
+import { matchingQuotes } from "../src/costs.mjs";
+test("project SKU uses exact specifications and current supplier quotes without retroactive changes", () => {
+  const design = {
+    room,
+    paint: "#abcdef",
+    fabric: "#abcabc",
+    floor: "Keramik",
+    items: [],
+  };
+  const payload = {
+    surveyor: "Tim",
+    room: { roomName: "Salon", width: 3, length: 4, height: 2.8 },
+    brief: {},
+    design,
+  };
+  const supplier = {
+    type: "supplier",
+    doc: "V",
+    party: "Satu",
+    contact: "Tim",
+  };
+  const q = {
+    type: "materialQuote",
+    doc: "Q",
+    sku: "K-1",
+    name: "Lantai Keramik",
+    unit: "m²",
+    price: 30000,
+    vendor: "V",
+  };
+  const history = [
+    supplier,
+    { ...supplier, doc: "V2", party: "Dua" },
+    q,
+    { ...q, vendor: "V2", doc: "Q2", price: 27000 },
+    { type: "surveyDesign", doc: "D", payload },
+    { type: "surveyFinal", doc: "F", source: "D" },
+  ];
+  const { quotes, drafts } = ledger(history);
+  assert.deepEqual(
+    matchingQuotes(quotes, drafts[0].items[0]).map((q) => q.doc),
+    ["Q2", "Q"],
+  );
+  assert.deepEqual(matchingQuotes(quotes, { ...q, unit: "lembar" }), []);
+  assert.throws(
+    () => ledger([...history, { ...q, doc: "Q3", name: "Lantai Oak" }]),
+    /SKU/,
+  );
+  const plan = {
+    type: "surveyPlan",
+    doc: "P",
+    source: "D",
+    recipe: "cabinet-v2",
+    rates: [
+      { factor: 1, price: 27000, quote: "Q2" },
+      { factor: 1, price: 5000 },
+    ],
+  };
+  const updated = { ...q, doc: "Q3", vendor: "V2", price: 40000 };
+  assert.throws(() => ledger([...history, updated, plan]), /Penawaran/);
+  const result = ledger([
+    ...history,
+    plan,
+    updated,
+    { type: "withdrawQuote", doc: "W", quote: "Q", reason: "Habis" },
+  ]);
+  assert.deepEqual(
+    matchingQuotes(result.quotes, q).map((q) => q.doc),
+    ["Q3"],
+  );
+  assert.equal(result.lines[0].price, 27000);
+  assert.equal(result.lines[0].priceSource.sku, "K-1");
+  assert.equal(result.journal.length, 0);
+});

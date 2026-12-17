@@ -96,6 +96,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     payable = 0;
   const drafts = new Map(),
     pricedRooms = new Set();
+  const quotes = [];
   const surveys = new Map(),
     imported = new Set();
   function addPlan(e) {
@@ -321,8 +322,23 @@ export function ledger(events, { validateAppend = false } = {}) {
       items.forEach((l, j) => {
         const rate = e.rates[j];
         check(rate && typeof rate === "object");
+        let origin;
+        if (rate.quote !== undefined) {
+          const q = matchingQuotes(quotes, l).find((q) => q.doc === rate.quote);
+          check(
+            q && q.price === rate.price,
+            "Penawaran tidak aktif, harga atau spesifikasi tidak sesuai",
+          );
+          origin = {
+            quote: q.doc,
+            sku: q.sku,
+            vendor: q.vendor,
+            party: q.party,
+          };
+        }
         addPlan({
           ...l,
+          ...(origin ? { priceSource: origin } : {}),
           type: "plan",
           doc,
           id: `S${p.seq}-${j + 1}`,
@@ -646,6 +662,39 @@ export function ledger(events, { validateAppend = false } = {}) {
       });
       continue;
     }
+    if (type === "materialQuote") {
+      const vendor = vendors.get(e.vendor);
+      check(vendor, "Daftarkan pemasok dahulu");
+      for (const field of [e.sku, e.name, e.unit]) text(field);
+      check(money(price) > 0, "Harga harus positif");
+      const previous = quotes.find((q) => q.sku === e.sku);
+      check(
+        !previous || (previous.name === e.name && previous.unit === e.unit),
+        "SKU sudah terikat ke spesifikasi atau satuan lain",
+      );
+      const old = quotes.find(
+        (q) => q.sku === e.sku && q.vendor === e.vendor && q.active,
+      );
+      if (old) old.active = false;
+      quotes.push({
+        doc,
+        sku: e.sku,
+        name: e.name,
+        unit: e.unit,
+        vendor: e.vendor,
+        party: vendor.party,
+        price,
+        active: true,
+      });
+      continue;
+    }
+    if (type === "withdrawQuote") {
+      const q = quotes.find((q) => q.doc === e.quote);
+      check(q?.active, "Penawaran sudah tidak aktif");
+      text(e.reason);
+      q.active = false;
+      continue;
+    }
     if (type === "supplier") {
       text(e.party);
       text(e.contact);
@@ -763,7 +812,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     }
     text(id);
     if (type === "plan") {
-      addPlan(e);
+      addPlan({ ...e, priceSource: undefined });
       continue;
     }
     const l = lines.get(id);
@@ -946,6 +995,7 @@ export function ledger(events, { validateAppend = false } = {}) {
     warehouses: [...warehouses].map(([code, name]) => ({ code, name })),
     bins: [...bins.values()],
     movements,
+    quotes,
     suppliers: [...vendors.values()],
     requests: [...requests.values()],
     orders: [...orders.values()],
@@ -1327,4 +1377,10 @@ export function nestPanels(rows, kerf = 3, rotate = true) {
       sheet.free.push({ x: r.x, y: r.y + h + kerf, w: r.w, h: r.h - h - kerf });
   }
   return { sheets, pending };
+}
+
+export function matchingQuotes(quotes, line) {
+  return quotes
+    .filter((q) => q.active && q.name === line.name && q.unit === line.unit)
+    .sort((a, b) => a.price - b.price);
 }

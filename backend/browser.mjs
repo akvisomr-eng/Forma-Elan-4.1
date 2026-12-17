@@ -243,7 +243,39 @@ try {
       .locator("form")
       .filter({ hasText: "Simpan harga draf RAB" });
     await draft.waitFor();
-    for (const price of await draft.locator('input[step="1"]').all())
+    await estimate
+      .getByRole("button", { name: "Logistik", exact: true })
+      .click();
+    const vendorForm = estimate
+      .locator("form")
+      .filter({ hasText: "Daftarkan pemasok proyek" });
+    for (const [k, v] of Object.entries({
+      doc: "V",
+      party: "Supplier",
+      contact: "Tim",
+    }))
+      await vendorForm.locator(`[name=${k}]`).fill(v);
+    await vendorForm.locator("button").click();
+    await estimate
+      .getByLabel("Ambil spesifikasi dari draf atau master")
+      .selectOption({ index: 1 });
+    const quoteForm = estimate
+      .locator("form")
+      .filter({ hasText: "Catat harga pemasok" });
+    for (const [k, v] of Object.entries({
+      doc: "Q",
+      sku: "K-1",
+      price: "35000",
+    }))
+      await quoteForm.locator(`[name=${k}]`).fill(v);
+    await quoteForm.locator("button").click();
+    await estimate
+      .getByRole("button", { name: "Anggaran", exact: true })
+      .click();
+    assert.equal(await draft.locator("input[readonly]").inputValue(), "35000");
+    for (const price of await draft
+      .locator('input[step="1"]:not([readonly])')
+      .all())
       await price.fill("50000");
     await draft.getByRole("button", { name: "Simpan harga draf RAB" }).click();
     await estimate.getByText("Komponen tersimpan di Anggaran.").waitFor();
