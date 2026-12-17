@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fit, generate, place, catalog } from "../studio/layout.mjs";
+import { ledger } from "../src/costs.mjs";
+const room = { w: 3, d: 4, h: 2.8 };
+test("all presets fit inside compact and standard rooms without overlap", () => {
+  for (const dimensions of [room, { w: 0.8, d: 1, h: 1.2 }])
+    for (const type of [
+      "Dapur",
+      "Ruang kerja",
+      "Kamar tidur",
+      "Kamar mandi",
+      "Ruang keluarga",
+      "Ruang usaha",
+    ]) {
+      const items = generate(dimensions, type, "Sofa dan lemari");
+      for (const i of items) {
+        assert.ok(i.h <= dimensions.h + 1e-7);
+        assert.ok(i.x + i.w / 2 <= dimensions.w + 1e-7);
+        assert.ok(i.z + i.d / 2 <= dimensions.d + 1e-7);
+        assert.ok(place(i, dimensions, i.x, i.z, items));
+      }
+    }
+});
+test("move clamps boundaries, rejects occupied space, and scales uniformly", () => {
+  const i = fit("counter", { w: 1, h: 2, d: 2 });
+  assert.equal(i.w, 1);
+  assert.equal(i.scale, 1 / 3);
+  assert.ok(place(i, room, -9, -9, []));
+  assert.equal(i.x, 0.5);
+  assert.equal(place(fit("seat", room), room, 0.5, 0.3, [i]), false);
+});
+test("design revisions validate dimensions without creating finance entries", () => {
+  const event = {
+    type: "surveyDesign",
+    doc: "D1",
+    payload: {
+      surveyor: "Tim",
+      brief: {},
+      room: { roomName: "A", width: 3, length: 4, height: 2.8 },
+      design: {
+        room,
+        items: generate(room, "Dapur", ""),
+        paint: "#cccccc",
+        fabric: "#ffaa00",
+      },
+    },
+  };
+  assert.equal(ledger([event]).journal.length, 0);
+  event.payload.design.items[0].x = 99;
+  assert.throws(() => ledger([event]));
+});
+import { floorEstimate } from "../studio/layout.mjs";
+test("AR estimate validates flat perpendicular corners", () => {
+  const a = { x: 0, y: 0, z: 0 },
+    b = { x: 3, y: 0, z: 0 },
+    c = { x: 3, y: 0, z: 4 };
+  assert.deepEqual(floorEstimate([a, b, c]), { w: "3.00", d: "4.00" });
+  assert.throws(() => floorEstimate([a, b, { ...c, y: 1 }]));
+  assert.throws(() => floorEstimate([a, b, a]));
+});

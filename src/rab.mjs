@@ -427,10 +427,11 @@ function render() {
     "Pajak upah",
     "Tutup periode",
     "Rekonsiliasi bank",
+    "Survei desain",
   ];
   $("h1").textContent = labels[tab];
   const groups = {
-    Direksi: [21, 22],
+    Direksi: [21, 22, 29],
     Anggaran: [0, 8],
     Logistik: [7, 6, 1, 9, 10, 11, 12],
     Komersial: [13, 14, 15],
@@ -460,7 +461,11 @@ function render() {
   add(
     $("section"),
     "b",
-    approved ? "RAB terkunci" : "Draf · volume × koefisien × harga satuan",
+    tab === 29
+      ? "Riwayat revisi desain · buka studio di bawah tabel"
+      : approved
+        ? "RAB terkunci"
+        : "Draf · volume × koefisien × harga satuan",
   );
   const table = add($("section"), "table");
   function row(values, tag = "td") {
@@ -498,6 +503,7 @@ function render() {
       "Bukti|Kode|Potongan|Setoran",
       "Bulan|Bukti|Urutan|Pendapatan|Realisasi|Hasil|Kas neto|Catatan",
       "Tanggal|Ref. bank|Keterangan|Arah|Nilai|Bukti jurnal|Status|Bukti kontrol|Impor",
+      "Revisi|Ruang|Petugas|Ukuran (m)|Objek|Cat|Aksi",
     ]
       .at(tab)
       .split("|"),
@@ -622,6 +628,91 @@ function render() {
   const method = ["method", "Metode", ["Bank", "Kas"]],
     amount = ["amount", "Nilai (Rp)", 1];
   const period = ["period", "Bulan (YYYY-MM)"];
+  if (tab === 29) {
+    const frame = add($("#actions"), "iframe");
+    frame.id = "studioFrame";
+    frame.src = "./field-survey.html";
+    frame.title = "Studio survei";
+    frame.allow = "camera; xr-spatial-tracking";
+    frame.style.cssText = "width:100%;height:82vh;border:0";
+    const list = () => {
+      while (table.rows.length > 1) table.deleteRow(1);
+      for (const [index, r] of [...rows.entries()]
+        .reverse()
+        .filter(([, r]) => r.payload.type === "surveyDesign")) {
+        const p = r.payload.payload;
+        const { w, d, h } = p.design.room;
+        row([
+          index + 1,
+          p.room.roomName,
+          p.surveyor,
+          `${w} × ${d} × ${h}`,
+          p.design.items.length,
+          p.design.paint,
+          "",
+        ]);
+        const b = add(
+          table.rows[table.rows.length - 1].lastChild,
+          "button",
+          "Buka",
+        );
+        b.onclick = () => {
+          frame.contentWindow.postMessage(
+            { kind: "studio-load", payload: p },
+            location.origin,
+          );
+          frame.scrollIntoView();
+        };
+      }
+    };
+    list();
+    const abort = new AbortController();
+    const observer = new MutationObserver(() => {
+      if (!frame.isConnected) {
+        abort.abort();
+        observer.disconnect();
+      }
+    });
+    observer.observe($("#actions"), { childList: true });
+    let queue = Promise.resolve();
+    window.addEventListener(
+      "message",
+      (event) => {
+        if (
+          event.origin !== location.origin ||
+          event.source !== frame.contentWindow ||
+          event.data?.kind !== "studio-save" ||
+          !frame.isConnected
+        )
+          return;
+        const { payload, serial } = event.data;
+        queue = queue.then(async () => {
+          let ok = false,
+            message;
+          try {
+            await save({
+              type: "surveyDesign",
+              doc: "DS-" + crypto.randomUUID(),
+              payload,
+            });
+            ok = true;
+            message = token
+              ? "Tersimpan di proyek cloud."
+              : "Tersimpan di dashboard demo lokal.";
+            list();
+          } catch (err) {
+            message = "Belum tersimpan: " + err.message;
+          }
+          frame.contentWindow?.postMessage(
+            { kind: "studio-result", serial, ok, message },
+            location.origin,
+          );
+        });
+      },
+      { signal: abort.signal },
+    );
+    return;
+  }
   if (tab === 28) {
     const active = statements.filter((s) => !s.void),
       pending = active.filter((s) => !s.match),

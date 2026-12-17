@@ -7,3 +7,10 @@
 !src/costs.mjs
 !src/rab.mjs
 !rab.html
+
+!field-survey.html
+!studio/
+!studio/*.mjs
+!studio/survey.js
+!studio/package*.json
+studio/node_modules/

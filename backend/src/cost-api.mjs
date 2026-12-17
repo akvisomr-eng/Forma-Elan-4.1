@@ -42,6 +42,7 @@ export async function costs(sql, request, user, json) {
         ["bankMatch", "finance"],
         ["bankUndo", "manager"],
         ["bankVoid", "manager"],
+        ["surveyDesign", "surveyor"],
         ["crew", "hr"],
         ["timesheet", "hr"],
         ["payroll", "finance"],
